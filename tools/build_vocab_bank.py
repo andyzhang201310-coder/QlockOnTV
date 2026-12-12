@@ -113,6 +113,16 @@ def build(questions):
         if r.get('p'):
             by_page[r['p']].append(r['w'])
     pool = sorted(set(meanings.values()))
+    # 释义 → 页码（冲突对换掉同课候选后，靠它找「最近一课」的词当替补）
+    page_of_gloss = {}
+    for r in words:
+        page_of_gloss.setdefault(meanings[r['w']], r.get('p', ''))
+
+    def page_no(p):
+        try:
+            return int(str(p).strip())
+        except Exception:
+            return 0
     rng = random.Random(20261115)
     # v1.10.12：同课词往往就是近义词（village / countryside / town 挤在一页），
     # 直接拿来当干扰项会出「两个都对」的题（village 的选项里 乡村 与 村庄 并存）。
@@ -130,12 +140,25 @@ def build(questions):
                     conf.add((a, b))
                     conf.add((b, a))
 
+    def is_adj(m):
+        """中文释义里的形容词最容易认出来：带「的」。词义题的干扰项要和答案同一「牌面」，
+        不然 delicious 配「小刀 / 年糕」这种名词，一眼就不像译文。"""
+        return 1 if norm_gloss(m).endswith('的') else 0
+
     def distractors(w, page):
         right = meanings[w]
         # 同课词的释义排前面，后面才是全库释义兜底
         cand = [meanings[x] for x in by_page.get(page, []) if x != w]
         rng.shuffle(cand)
-        cand += rng.sample(pool, len(pool))
+        tail = rng.sample(pool, len(pool))
+        cand += tail
+        n_right = len(norm_gloss(right))
+        here = page_no(page)
+        # 排序偏好：① 词性同形（有无「的」）② 离这一课最近 ③ 字数接近
+        cand.sort(key=lambda m: (is_adj(m) != is_adj(right),
+                                 abs(page_no(page_of_gloss.get(m, '')) - here)
+                                 if here and page_of_gloss.get(m) else 999,
+                                 abs(len(norm_gloss(m)) - n_right)))
         out = []
         for m in cand:
             if not m or m == right or m in out:
@@ -194,9 +217,9 @@ def main():
     doc['questions'] = merged
     doc['count'] = len(merged)
     # v1.10.12 起干扰项换过（近义冲突表），题库版本必须往上带，设备端才会迁移
-    doc['version'] = max(11, int(doc.get('version', 9)))
+    doc['version'] = max(12, int(doc.get('version', 9)))
     doc['note'] = doc.get('note', '') + (
-        ' v11 换掉「小学必备词汇」里近义干扰项（village 的 乡村/村庄 这类两个都对）：'
+        ' v12 换掉「小学必备词汇」里近义干扰项（village 的 乡村/村庄 这类两个都对）：'
         '冲突对见 tools/vocab_conflicts.txt，由 tools/audit_vocab_options.py 批量判定。')
     with io.open(BANK, 'w', encoding='utf-8') as f:
         json.dump(doc, f, ensure_ascii=False, separators=(',', ':'))
