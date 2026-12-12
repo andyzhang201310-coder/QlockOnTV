@@ -38,8 +38,23 @@ public class LimitActivity extends Activity {
     /** 守护服务可否把被切到后台的锁屏页拉回前台（家长操作 / 已放行时为 false） */
     public static volatile boolean allowBringBack = false;
 
+    /**
+     * v1.10.9：当前这一页是家长在「快捷操作」点「立即弹一次题」强制拉起来的。
+     *
+     * <p>自动弹题关掉时 {@code Rules.limitLocked()} 为 false（它要求「启用拦截 + 自动弹题」
+     * 同时开着），旧的 onResume 自查会让这一页刚创建就 finish，手动催题点了等于没点。
+     * 强制页跳过自查，并且照样能被「立即解锁」关掉。
+     */
+    public static volatile boolean forceLocked = false;
+
+    /** 强制锁屏页的标记，由 {@code GuardService.showLimit(true)} 带上 */
+    public static final String EXTRA_FORCE = "com.family.studytv.extra.LIMIT_FORCE";
+
     /** 当前显示中的锁屏页，供手机后台「立即解锁」远程关闭 */
     private static volatile LimitActivity active = null;
+
+    /** 家长主动催出来的强制锁屏页，不按 limitLocked() 自我退出 */
+    private boolean forced = false;
 
     /** 电视待机时被拉起来：onCreate 里直接退出，后面的生命周期不再碰控件 */
     private boolean bailed = false;
@@ -90,6 +105,8 @@ public class LimitActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        forced = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_FORCE, false);
         if (!DeviceAwake.isAwake(this)) {
             bailed = true;
             foreground = false;
@@ -110,6 +127,7 @@ public class LimitActivity extends Activity {
 
         running = true;
         active = this;
+        forceLocked = forced;
         GuardService.start(this);
         renderLimit();
     }
@@ -141,8 +159,10 @@ public class LimitActivity extends Activity {
         handler.removeCallbacks(relaunch);
         hideSystemUi();
         renderLimit();
-        // 家长在期间把上限调高或关掉上限：这一页已经没有意义，立刻退出
-        if (!Rules.limitLocked(this)) {
+        // 家长在期间把上限调高或关掉上限：这一页已经没有意义，立刻退出。
+        // v1.10.9：家长手动催出来的强制页跳过自查 —— 关掉「自动弹题」并不代表
+        // 额度不存在，手动催题本身就是家长要求把这一页摆到孩子面前。
+        if (!forced && !Rules.limitLocked(this)) {
             released = true;
             finish();
         }
@@ -164,6 +184,9 @@ public class LimitActivity extends Activity {
         running = false;
         foreground = false;
         allowBringBack = false;
+        if (forced) {
+            forceLocked = false;
+        }
         if (active == this) {
             active = null;
         }

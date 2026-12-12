@@ -1074,11 +1074,19 @@ public class HttpServer {
             GuardService.start(ctx, i);
             // v1.10.3：额度用满时一律不再出题。未放行 → 锁屏页；已放行 → 今天彻底不弹。
             // 两种情况都要让后台给出对应提示，不能再说「电视端已弹出题目」。
+            boolean exhausted = Rules.quizExhausted(ctx);
+            boolean passed = Rules.limitPassedToday(ctx);
+            // v1.10.9：告诉后台电视上实际弹的是哪一张页面
+            //   limit = 「今天的次数已用完」锁屏页
+            //   none  = 额度已用满且家长已放行，什么都不弹
+            //   quiz  = 正常答题页
+            boolean limitPage = Prefs.isEnabled() && exhausted && !passed;
             JSONObject ok = new JSONObject();
             ok.put("ok", true);
+            ok.put("action", limitPage ? "limit" : (exhausted && passed ? "none" : "quiz"));
             ok.put("limit", Rules.limitLocked(ctx));
-            ok.put("limitReached", Rules.quizExhausted(ctx));
-            ok.put("limitPassed", Rules.limitPassedToday(ctx));
+            ok.put("limitReached", exhausted);
+            ok.put("limitPassed", passed);
             respondJson(socket, 200, ok.toString());
             return;
         }

@@ -87,6 +87,7 @@ public class DailyLimitGuardTest {
         LimitActivity.running = false;
         LimitActivity.foreground = false;
         LimitActivity.allowBringBack = false;
+        LimitActivity.forceLocked = false;
     }
 
     private void rules(boolean enabled, int perDay) throws Exception {
@@ -222,6 +223,94 @@ public class DailyLimitGuardTest {
         Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
         assertNotNull("用满且未放行时应该改弹锁屏页", i);
         assertEquals(LimitActivity.class.getName(), i.getComponent().getClassName());
+    }
+
+    @Test
+    public void 自动弹题关闭时手动催题仍弹锁屏页() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Prefs.setAutoQuiz(false);   // 家长只想手动催题，autoQuiz 关了
+        assertFalse("自动弹题关掉后 limitLocked 变 false", Rules.limitLocked(ctx));
+        assertTrue("额度本身仍然用满", Rules.quizExhausted(ctx));
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("快捷操作手动催题不能因为自动弹题关掉就静默无效", i);
+        assertEquals(LimitActivity.class.getName(), i.getComponent().getClassName());
+        assertEquals("锁屏页不能算作一轮", 3, Rules.roundsToday(ctx));
+        assertFalse(QuizActivity.running);
+    }
+
+    @Test
+    public void 已放行时手动催题不弹任何页面() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Rules.grantLimitPass(ctx);
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        assertNull("已放行：今天既不弹题也不锁屏",
+                Shadows.shadowOf(svc).getNextStartedActivity());
+        assertFalse(QuizActivity.running);
+        assertEquals(3, Rules.roundsToday(ctx));
+    }
+
+    @Test
+    public void 总开关关闭时手动催题不锁屏() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Prefs.setEnabled(false);   // 家长暂停拦截
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
+        if (i != null && i.getComponent() != null) {
+            assertFalse("暂停拦截期间不该被锁屏页挡住",
+                    LimitActivity.class.getName().equals(i.getComponent().getClassName()));
+        }
+    }
+
+    @Test
+    public void 强制锁屏页在自动弹题关闭时仍显示() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Prefs.setAutoQuiz(false);
+        assertFalse("自动弹题关掉后 limitLocked 为 false", Rules.limitLocked(ctx));
+
+        Intent i = new Intent(ctx, LimitActivity.class);
+        i.putExtra(LimitActivity.EXTRA_FORCE, true);
+        ActivityController<LimitActivity> c =
+                Robolectric.buildActivity(LimitActivity.class, i).create().resume();
+
+        assertFalse("家长手动催出来的锁屏页不能自己退出", c.get().isFinishing());
+        assertTrue(LimitActivity.running);
+        assertTrue(LimitActivity.foreground);
+        assertTrue("强制标记要供 ensureVisible 使用", LimitActivity.forceLocked);
+        destroy(c);
+        assertFalse("销毁后强制标记必须清掉", LimitActivity.forceLocked);
+    }
+
+    @Test
+    public void 普通锁屏页在自动弹题关闭时会自动退出() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Prefs.setAutoQuiz(false);
+
+        ActivityController<LimitActivity> c =
+                Robolectric.buildActivity(LimitActivity.class).create().resume();
+
+        assertTrue("没带强制标记：自动弹题关掉时这一页不该挡人", c.get().isFinishing());
+        destroy(c);
     }
 
     @Test

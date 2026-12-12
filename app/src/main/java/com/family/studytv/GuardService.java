@@ -179,7 +179,17 @@ public class GuardService extends Service {
             onQuizPassed();
         } else if (ACTION_SHOW_NOW.equals(action)) {
             quizShowing = false;
-            showQuiz();
+            // v1.10.9：家长在「快捷操作」手动点「立即弹一次题」时的专属语义 ——
+            // 今日额度已用满且尚未放行，就直接给「今天的次数已用完」锁屏页，
+            // 而不是静默什么都不弹。这里不走 limitLocked()：它要求「启用拦截 + 自动弹题」
+            // 同时开着，家长把自动弹题关掉（只想手动催题）时手动催题会毫无反应。
+            // 总开关关掉（家长暂停拦截）仍然尊重，不锁屏。
+            if (Prefs.isEnabled() && Rules.quizExhausted(this)
+                    && !Rules.limitPassedToday(this)) {
+                showLimit(true);
+            } else {
+                showQuiz();
+            }
         } else if (ACTION_RELOAD.equals(action)) {
             startHttpServer();
             updateNotification();
@@ -411,7 +421,7 @@ public class GuardService extends Service {
             }
             quizShowing = false;            // 别让「上一轮弹窗」的 60 秒闸门挡住锁屏页
             QuizActivity.forceUnlock();     // 撤掉残留实例的 relaunch 重试并关掉它
-            if (!Rules.limitLocked(this)) {
+            if (!Rules.limitLocked(this) && !LimitActivity.forceLocked) {
                 return;                     // 家长已放行：今天彻底不弹题、不锁屏
             }
             // 未放行：继续往下走 showLimit() / 拉回被 HOME 压后台的锁屏页
@@ -420,7 +430,7 @@ public class GuardService extends Service {
         // 拉回请求静默丢弃）。旧逻辑只看 running 就 return，于是后台一直显示
         // 「答题弹窗显示中」、电视上却是桌面，再也不会有人把界面拉回来。
         boolean limitHidden = LimitActivity.running && LimitActivity.allowBringBack
-                && Rules.limitLocked(this);
+                && (Rules.limitLocked(this) || LimitActivity.forceLocked);
         if ((QuizActivity.running && QuizActivity.allowBringBack) || limitHidden) {
             ensureVisible(this, limitHidden);
             return;
@@ -522,6 +532,15 @@ public class GuardService extends Service {
      * 与答题页共用同一套闸门：待机不拉、走 PendingIntent 的 BAL 放行通道、失败用全屏通知兜底。
      */
     private void showLimit() {
+        showLimit(false);
+    }
+
+    /**
+     * @param force v1.10.9 家长在「快捷操作」手动点「立即弹一次题」时为 true：
+     *              锁屏页不再用 {@code limitLocked()} 自查自身（那个条件要求自动弹题开着），
+     *              并允许在按 HOME 逃到桌面后被拉回来。
+     */
+    private void showLimit(boolean force) {
         if (LimitActivity.running) {
             if (!LimitActivity.foreground && LimitActivity.allowBringBack) {
                 ensureVisible(this, true);
@@ -538,6 +557,9 @@ public class GuardService extends Service {
         limitShowing = true;
         lastLimitAt = System.currentTimeMillis();
         Intent i = new Intent(this, LimitActivity.class);
+        if (force) {
+            i.putExtra(LimitActivity.EXTRA_FORCE, true);
+        }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -587,7 +609,8 @@ public class GuardService extends Service {
         }
         // v1.10.3：额度用满后残留的答题页不该再被拉回（未放行时应由锁屏页接管）；
         // 家长放行只关掉锁屏页，不恢复弹题额度。
-        if (limit ? !Rules.limitLocked(this)
+        // v1.10.9：家长手动催出来的强制锁屏页不受 limitLocked()（自动弹题开关）约束。
+        if (limit ? (!Rules.limitLocked(this) && !LimitActivity.forceLocked)
                 : (!Prefs.isPending() || Rules.quizExhausted(this))) {
             return;
         }
