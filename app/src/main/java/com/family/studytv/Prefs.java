@@ -268,6 +268,36 @@ public final class Prefs {
         sp().edit().putLong("asleepDeferAt", v).apply();
     }
 
+    /**
+     * v1.10.11：最近一次「服务端已按额度放行、并计了一轮」的时间。
+     *
+     * <p>为什么要留痕：{@code showQuiz()} 是「先计轮、再拉起页面」，所以当天最后一轮
+     * （计完刚好等于上限）弹出来时，{@code Rules.quizExhausted()} 已经是 true。
+     * 答题页 {@code onCreate} 的额度自查因此会把这一页当成「延迟送达的废弃请求」直接关掉，
+     * 真机表现为屏幕闪一下、仍回到「今天的次数已用完」，而那一轮已经被计掉了 ——
+     * 家长每调高 1 轮就被吃 1 轮，必须一次调高 2 轮才能真的看到题。
+     *
+     * <p>有了这条时间戳：刚放行的那一次拉起（窗口内）可以越过自查，其余排队请求依旧作废。
+     */
+    public static long roundReservedAt() {
+        return sp().getLong("roundReservedAt", 0L);
+    }
+
+    public static void setRoundReservedAt(long v) {
+        sp().edit().putLong("roundReservedAt", v).apply();
+    }
+
+    /** 是否处在「服务端刚放行这一轮」的时间窗内 */
+    public static boolean roundReservedFresh(long windowMs) {
+        long at = roundReservedAt();
+        if (at <= 0) {
+            return false;
+        }
+        long age = System.currentTimeMillis() - at;
+        // 容 5 秒时钟回拨，避免改系统时间后这一页永远认不出来
+        return age <= windowMs && age >= -5000L;
+    }
+
     /** 启用的学科，逗号分隔 */
     public static String subjects() {
         return sp().getString("subjects", "语文,数学,英语");

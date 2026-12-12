@@ -418,6 +418,17 @@ public class GuardService extends Service {
         // 用 limitLocked()（放行后为 false）。必须排在「把答题页拉回前台」之前：
         // 残留的答题页实例靠 pending 每 2 秒被 ensureVisible 顶回来，看起来就是还在弹题。
         if (Rules.quizExhausted(this)) {
+            // v1.10.11：当天最后一轮刚计完、答题页正在拉起的那一两秒，别抢在它前面弹锁屏页。
+            // 否则真机上就是「屏幕闪一下又回到今天的次数已用完」，而这一轮已被吃掉。
+            // 页面还活着时同样放它一马：这一轮是它认领的，按 HOME 出去也该被拉回来，
+            // 而不是被当成残留实例杀掉（否则孩子每按一次主菜单就白丢当天最后一轮）。
+            boolean boundaryOwner = QuizActivity.running && Prefs.roundReservedAt() > 0;
+            if (Prefs.roundReservedFresh(QuizActivity.RESERVE_WINDOW_MS) || boundaryOwner) {
+                if (QuizActivity.running && QuizActivity.allowBringBack && !QuizActivity.foreground) {
+                    ensureVisible(this, false);
+                }
+                return;
+            }
             if (Prefs.isPending()) {
                 Prefs.setPending(false);   // 让 ensureVisible / bootstrap 都失去拉回依据
             }
@@ -508,10 +519,20 @@ public class GuardService extends Service {
             }
             return;              // 已放行 → 今天既不弹题也不锁屏
         }
+        // v1.10.11：「今天的次数已用完」页还在屏幕上时（家长往往正是从这一页切到手机上调轮数），
+        // 它在 onPause 里按 allowBringBack 把自己拉回来，会把刚弹出的答题页顶掉 ——
+        // 真机表现就是「屏幕闪一下又回到次数已用完」。拉起答题页之前先把它关掉。
+        if (LimitActivity.running) {
+            LimitActivity.forceUnlock();
+        }
         quizShowing = true;
         lastShowAt = System.currentTimeMillis();
         Prefs.setPending(true);
         Rules.noteRound(this);   // 每日轮数上限按「实际弹出」计数
+        // v1.10.11：先计轮再拉起，所以当天最后一轮弹出时额度已显示「用满」。留一条时间戳，
+        // 让答题页的额度自查认出「这一轮是刚放行的」，否则它会把自己当成废弃请求关掉
+        // （真机：调高 1 轮 → 闪一下 → 仍显示次数已用完，而这一轮已被吃掉）。
+        Prefs.setRoundReservedAt(lastShowAt);
         Intent i = new Intent(this, QuizActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -612,8 +633,11 @@ public class GuardService extends Service {
         // v1.10.3：额度用满后残留的答题页不该再被拉回（未放行时应由锁屏页接管）；
         // 家长放行只关掉锁屏页，不恢复弹题额度。
         // v1.10.9：家长手动催出来的强制锁屏页不受 limitLocked()（自动弹题开关）约束。
+        // v1.10.11：但「当天最后一轮」计完就已是用满状态，这一页是它认领的，必须能拉回，
+        // 否则孩子按一次 HOME 就白丢这一轮（页面还活着却永远回不到屏幕）。
+        boolean boundaryOwner = !limit && QuizActivity.running && Prefs.roundReservedAt() > 0;
         if (limit ? (!Rules.limitLocked(this) && !LimitActivity.forceLocked)
-                : (!Prefs.isPending() || Rules.quizExhausted(this))) {
+                : (!Prefs.isPending() || (Rules.quizExhausted(this) && !boundaryOwner))) {
             return;
         }
         if (now - lastEnsureAt < ENSURE_MIN_MS) {

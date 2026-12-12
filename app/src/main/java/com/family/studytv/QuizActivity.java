@@ -98,6 +98,9 @@ public class QuizActivity extends Activity {
     private static final long RELAUNCH_MS = 1200;
     private static final long RELAUNCH_RETRY_MS = 2000;
 
+    /** 服务端刚计过一轮后，这个时间窗内到达的拉起请求就是那一轮（v1.10.11） */
+    static final long RESERVE_WINDOW_MS = 10000L;
+
     private static final String[] LETTERS = {"A", "B", "C", "D", "E", "F"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -260,8 +263,13 @@ public class QuizActivity extends Activity {
         // v1.10.3：今日额度用满后，任何排队中的启动请求（延迟送达的 PendingIntent、
         // 全屏通知、桌面图标）都直接作废。否则 onCreate 里的 setPending(true) 会让
         // 已放行的答题页又被 ensureVisible 每 2 秒顶回前台，pending 永远清不掉。
+        // v1.10.11：但「当天最后一轮」必须先计轮再拉起，计完额度就是「用满」状态，
+        // 旧判断会把这页当成废弃请求自杀（真机：调高 1 轮 → 闪一下 → 仍是次数已用完，
+        // 而那一轮已被吃掉）。服务端在 showQuiz() 计轮时会留一条时间戳，窗口内的这次
+        // 拉起就是它预留的那一轮，放行；窗口外的排队请求照旧作废。
         if (!"practice".equals(Rules.get(this).optString("playMode", "round"))
-                && Rules.quizExhausted(this)) {
+                && Rules.quizExhausted(this)
+                && !Prefs.roundReservedFresh(RESERVE_WINDOW_MS)) {
             bailed = true;
             foreground = false;
             allowBringBack = false;
@@ -753,6 +761,9 @@ public class QuizActivity extends Activity {
         running = false;
         foreground = false;
         allowBringBack = false;
+        // v1.10.11：这一页关掉后，「当天最后一轮」的预留标记必须一起清掉，
+        // 否则轮询会一直把额度用满当成「正在弹」而不再锁屏。
+        Prefs.setRoundReservedAt(0L);
         if (rulesReceiverRegistered) {
             try {
                 unregisterReceiver(rulesReceiver);

@@ -65,7 +65,7 @@ public class DailyLimitGuardTest {
         // 会污染 QuizActivityTest（practice 模式答对 5 题不关弹窗）。
         Rules.save(ctx, Rules.defaults());
         sp().edit().remove("rules_round_date").remove("rules_round_count")
-                .remove("rules_limit_pass_date").apply();
+                .remove("rules_limit_pass_date").remove("roundReservedAt").apply();
     }
 
     private SharedPreferences sp() {
@@ -267,6 +267,78 @@ public class DailyLimitGuardTest {
                 i.getBooleanExtra(LimitActivity.EXTRA_FORCE, false));
         assertFalse("额度用满时不能改弹答题页", QuizActivity.running);
         assertEquals("锁屏页不算一轮", 3, Rules.roundsToday(ctx));
+    }
+
+    @Test
+    public void 调高一轮后手动催题能真的答题且只吃一轮() throws Exception {
+        // 真机报障：上限 26 / 已弹 26 时把轮数调成 27，点「立即弹一次题」屏幕闪一下、
+        // 仍回到「今天的次数已用完」，而轮数变成了 27 —— 每调高 1 轮就被吃 1 轮，
+        // 家长必须一次 +2 才能看到题。根因是 showQuiz() 先计轮再拉起，计完恰好等于上限，
+        // 答题页 onCreate 的额度自查把这一轮当成废弃请求关掉了自己。
+        rules(true, 4);
+        rounds(3);   // 只差 1 轮
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("额度还差一轮时必须弹答题页", i);
+        assertEquals(QuizActivity.class.getName(), i.getComponent().getClassName());
+        assertEquals("恰好用到上限", 4, Rules.roundsToday(ctx));
+        assertTrue("这一轮已计入上限，页面得靠预留标记活下来", Rules.quizExhausted(ctx));
+
+        ActivityController<QuizActivity> c =
+                Robolectric.buildActivity(QuizActivity.class, i).create();
+        assertFalse("当天最后一轮不能被额度自查关掉", c.get().isFinishing());
+        assertTrue(QuizActivity.running);
+        destroy(c);
+    }
+
+    @Test
+    public void 最后一轮页面按HOME仍会被拉回() throws Exception {
+        // v1.10.11：最后一轮一计完额度就是「用满」，而 ensureVisible 的旧闸门见到用满
+        // 就拒绝拉回（怕残留页被顶回来）。结果是孩子按一次主菜单，这一页就再也回不到屏幕，
+        // 这一轮白丢。带预留标记时必须在屏的这页照旧拉回。
+        rules(true, 3);
+        rounds(2);
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        Intent launched = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull(launched);
+        assertEquals(3, Rules.roundsToday(ctx));
+
+        ActivityController<QuizActivity> c =
+                Robolectric.buildActivity(QuizActivity.class, launched).create();
+        assertFalse(c.get().isFinishing());
+        c.pause();   // 按 HOME：页面退到后台，allowBringBack 置 true
+
+        java.lang.reflect.Method ensure = GuardService.class
+                .getDeclaredMethod("ensureVisibleNow", boolean.class);
+        ensure.setAccessible(true);
+        ensure.invoke(svc, false);
+
+        Intent back = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("最后一轮页面必须能被拉回前台", back);
+        assertEquals(QuizActivity.class.getName(), back.getComponent().getClassName());
+        destroy(c);
+    }
+
+    @Test
+    public void 预留标记过期后迟到的答题页仍作废() throws Exception {
+        rules(true, 3);
+        rounds(3);   // 已用满
+        // 模拟「10 秒前服务端计过一轮」的旧时间戳：窗口过期，迟到的启动请求必须作废
+        Prefs.setRoundReservedAt(System.currentTimeMillis() - 60000L);
+
+        ActivityController<QuizActivity> c = Robolectric.buildActivity(QuizActivity.class).create();
+        assertTrue("过期预留不能放行排队中的请求", c.get().isFinishing());
+        destroy(c);
     }
 
     @Test
