@@ -182,8 +182,58 @@ public final class QuestionBank {
     private static final Pattern RE_LEGACY_SUP =
             Pattern.compile("\\$([^{}$]+)\\^\\{([23])\\}\\$");
 
-    /** v1.10.8 下架的「选单词首字母」题：只需认字母，过于简单。 */
-    private static final Pattern RE_RETIRED_FIRST = Pattern.compile(
+    /** 官方按词表自动生成的「小学必备词汇」题 id（vocab-0001 起） */
+    static boolean isVocabId(String id) {
+        return id != null && id.startsWith("vocab-") && id.length() > 6;
+    }
+
+    /**
+     * v1.10.12：把内置库里的词汇题正文（选项 + 答案下标）同步到设备上那一份。
+     *
+     * <p>为什么需要单独的同步通道：设备 `bankCustom=true` 时迁移只为 LaTeX 题面服务，
+     * 判据是「设备文本 == toLegacy(新文本)」；换了干扰项（village 的 乡村 换成别的）
+     * 两个条件都不成立，家长那份永远拿不到修正。词汇题是官方按索引批量生成的，
+     * 题干没被家长改过就整组换成内置库版本。
+     *
+     * @return 是否真的改动了选项或答案
+     */
+    static boolean syncVocabBody(JSONObject cur, JSONObject fresh) {
+        JSONArray fo = fresh.optJSONArray("options");
+        if (fo == null || fo.length() < 2) {
+            return false;
+        }
+        boolean changed = false;
+        try {
+            JSONArray so = cur.optJSONArray("options");
+            boolean same = so != null && so.length() == fo.length();
+            if (same) {
+                for (int j = 0; j < fo.length(); j++) {
+                    if (!fo.optString(j, "").equals(so.optString(j, ""))) {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (!same) {
+                JSONArray copy = new JSONArray();
+                for (int j = 0; j < fo.length(); j++) {
+                    copy.put(fo.optString(j, ""));
+                }
+                cur.put("options", copy);
+                changed = true;
+            }
+            int fa = fresh.optInt("answer", -1);
+            if (fa >= 0 && fa != cur.optInt("answer", -1)) {
+                cur.put("answer", fa);
+                changed = true;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+        return changed;
+    }
+
+    /** v1.10.8 下架的「选单词首字母」题：只需认字母，过于简单。 */    private static final Pattern RE_RETIRED_FIRST = Pattern.compile(
             "第一个字母|首字母|开头字母|以哪个字母开头|以什么字母开头");
     private static final Pattern RE_RETIRED_ID =
             Pattern.compile("g[1-6]-english-\\d+");
@@ -316,6 +366,16 @@ public final class QuestionBank {
                     r.changed++;
                 } else {
                     r.pristine = false;      // 家长改过题干，保留
+                }
+                // v1.10.12：「小学必备词汇」的干扰项换过（village 的 乡村/村庄 这类两个都对），
+                // 题库版本升级时要真正把这些题的新选项送到设备。旧的逐项比对只认 LaTeX
+                // 迁移那一种差异（当前文本 == toLegacy(新文本)），换了干扰项就永远同步不了。
+                // 只对官方自动生成的 vocab- 题生效，且要求题干没被家长改过（src == dst）。
+                if (isVocabId(id) && src != null && src.equals(dst)) {
+                    if (syncVocabBody(q, fresh)) {
+                        r.changed++;
+                    }
+                    continue;
                 }
                 JSONArray so = q.optJSONArray("options");
                 JSONArray fo = fresh.optJSONArray("options");

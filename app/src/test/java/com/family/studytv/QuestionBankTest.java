@@ -621,8 +621,8 @@ public class QuestionBankTest {
     @Test
     public void latexBankVersionBumped() {
         QuestionBank bank = QuestionBank.get();
-        assertEquals("题库内容变更（v10 下架首字母题）必须同步 bump version",
-                10, QuestionBank.versionOf(bank.exportJson()));
+        assertEquals("题库内容变更（v11 换掉词汇题近义干扰项）必须同步 bump version",
+                11, QuestionBank.versionOf(bank.exportJson()));
     }
 
     /** 真拿题库里一道分数题喂给 RichText：渲染结果里不能再有 $ 或 \frac 原文 */
@@ -745,6 +745,6 @@ public class QuestionBankTest {
 
     @Test
     public void versionReadsOnlyTheFileHeader() {
-        assertEquals("内置题库版本应能被 /api/state 轻量读出", 10, QuestionBank.get().version());
+        assertEquals("内置题库版本应能被 /api/state 轻量读出", 11, QuestionBank.get().version());
     }
 }

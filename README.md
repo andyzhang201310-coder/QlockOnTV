@@ -251,7 +251,9 @@ adb shell am start -n com.family.studytv/.MainActivity
 
 **小学必备词汇（v1.10.7）**：取自《一本·小学英语必备词汇》扫描版索引的全部 **874 个词条**（含短语、节日、国家名），一词一题考中文词义，题干统一为 `【单词词义】「apple」的中文意思是？`，四个选项取自真实词汇释义，优先用原书同一课 / 同一话题的词做干扰项。中文释义 480 条复用现有英语题的正确答案，另 394 条人工校订在 `tools/vocab_mean.txt`。这批题的 `subject` 是独立分类，**后台「答题范围」的科目行会自动多出第 4 个芯片，可单独勾选**；`grade=0` 表示不分年级，选任何年级都能抽到。AI 讲解会把该分类按英语科任老师的路径处理。
 
-生成链路可复现：`tools/vocab_index.json`（索引 OCR 词表 + 原书页码）、`tools/vocab_mean.txt`（校订释义）、`tools/build_vocab_bank.py --apply`（合并进 `assets/questions.json`，幂等，先删旧的 `vocab-` 题再重建）。家长改过题库时 `QuestionBank.migrateMathText()` 会按 id 只追加缺失的内置新题，不碰家长自己的增删改。
+生成链路可复现：`tools/vocab_index.json`（索引 OCR 词表 + 原书页码）、`tools/vocab_mean.txt`（校订释义）、`tools/build_vocab_bank.py --apply`（合并进 `assets/questions.json`，幂等，先删旧的 `vocab-` 题再重建）。家长改过题库时 `QuestionBank.migrateMathText()` 会按 id 只追加缺失的内置新题，不碰家长自己的增删改；`vocab-` 开头的官方词汇题另有一条正文同步通道（见下）。
+
+**近义干扰项清洗（v1.10.12）**：词汇题的干扰项本来直接从「同页码（同一课）」的词里抽，而同课词往往就是近义词 —— 真机报障 `【单词词义】「village」` 的选项里 **乡村** 和 **村庄** 并存，选哪个都算对。清洗分两步：① `tools/audit_vocab_options.py --screen / --pairs` 用 AI 把 874 题的每个「正确答案 × 干扰项」都判一遍（题级粗筛找疑点，逐对复核定案，逐对那一步精度高、噪声小）；② 结论沉淀成 `tools/vocab_conflicts.txt`（每行一对释义，对称、可累积、幂等），`build_vocab_bank.py` 建库时拒绝让冲突对同题出现。本轮 874 题里 **94 题换了干扰项**，重跑后逐对复核 **0 对**仍可互换。设备端 `bankCustom=true` 时旧迁移只认 LaTeX 题面差异，换了干扰项永远同步不到，因此 v1.10.12 增加了 `QuestionBank.syncVocabBody()`：只对 `vocab-` 官方题、且题干没被家长改过时整组替换选项与答案下标。题库 `version` 升到 **11**。
 
 **下架首字母题（v1.10.8）**：删掉全部 **414 道**「单词「plate」的第一个字母是？」「「zoo」以哪个字母开头？」这类只需认一个字母的题（英语 1/2/3/4/6 年级分别 76/75/76/70/117 道），题库 `version` 升到 **10**。「字母表顺序」「大写字母对应的小写」「数学字母公式」等 16 道正常知识点保留。判定口径在 `tools/remove_first_letter.py`（可复现、幂等）与 `QuestionBank.isRetiredFirstLetter()` 中保持一致：只认官方基础库 `g[1-6]-english-*` 的 id，家长自己加的题一律不碰。设备端 `bankCustom=true` 时，`migrateMathText()` 会按同一口径把旧题库里的这 414 题一并清掉，同时补进新增题。若重跑 `make_full_bank.py`，需接着执行一次 `python tools/remove_first_letter.py --apply`。
 

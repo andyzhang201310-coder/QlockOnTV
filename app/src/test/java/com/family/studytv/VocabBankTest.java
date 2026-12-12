@@ -122,6 +122,48 @@ public class VocabBankTest {
     }
 
     @Test
+    public void 词汇题干扰项修正要能同步到家长那份题库() throws Exception {
+        // v1.10.12：village 的选项原来同时有「乡村」和「村庄」，两个都算对。
+        // 设备 bankCustom=true 时旧的逐项比对只认 LaTeX 迁移，换了干扰项永远同步不了。
+        String cur = doc(10,
+                "{\"id\":\"vocab-0827\",\"subject\":\"小学必备词汇\",\"grade\":0,"
+                        + "\"q\":\"【单词词义】「village」的中文意思是？\","
+                        + "\"options\":[\"剧院\",\"停下\",\"村庄\",\"乡村\"],\"answer\":2,\"difficulty\":1}",
+                item("mine-1", "英语", "家长自己加的题"));
+        String asset = doc(11,
+                "{\"id\":\"vocab-0827\",\"subject\":\"小学必备词汇\",\"grade\":0,"
+                        + "\"q\":\"【单词词义】「village」的中文意思是？\","
+                        + "\"options\":[\"学校\",\"停下\",\"村庄\",\"剧院\"],\"answer\":2,\"difficulty\":1}");
+        QuestionBank.Migration m = QuestionBank.migrateMathText(cur, asset);
+        assertNotNull(m.json);
+        assertTrue("选项换过要算迁移", m.changed > 0);
+        JSONArray qs = new JSONObject(m.json).getJSONArray("questions");
+        assertEquals(2, qs.length());
+        JSONArray opts = qs.getJSONObject(0).getJSONArray("options");
+        assertEquals("乡村 必须被换掉", "学校", opts.getString(0));
+        assertEquals("村庄 仍是答案", "村庄", opts.getString(2));
+        assertEquals("家长自己加的题不能动", "家长自己加的题",
+                qs.getJSONObject(1).getString("q"));
+    }
+
+    @Test
+    public void 家长改过词汇题题干就保留他的版本() throws Exception {
+        String cur = doc(10,
+                "{\"id\":\"vocab-0827\",\"subject\":\"小学必备词汇\",\"grade\":0,"
+                        + "\"q\":\"家长改写的题干 village\","
+                        + "\"options\":[\"剧院\",\"停下\",\"村庄\",\"乡村\"],\"answer\":2,\"difficulty\":1}");
+        String asset = doc(11,
+                "{\"id\":\"vocab-0827\",\"subject\":\"小学必备词汇\",\"grade\":0,"
+                        + "\"q\":\"【单词词义】「village」的中文意思是？\","
+                        + "\"options\":[\"学校\",\"停下\",\"村庄\",\"剧院\"],\"answer\":2,\"difficulty\":1}");
+        QuestionBank.Migration m = QuestionBank.migrateMathText(cur, asset);
+        JSONObject q = new JSONObject(m.json).getJSONArray("questions").getJSONObject(0);
+        assertEquals("家长改过的题干原样保留", "家长改写的题干 village", q.getString("q"));
+        assertEquals("题干改过时选项也一并不动", "剧院",
+                q.getJSONArray("options").getString(0));
+    }
+
+    @Test
     public void aiExplainsVocabAsAnEnglishTeacher() {
         String p = AiExplain.buildPrompt(SUBJECT, 0,
                 "【单词词义】「apple」的中文意思是？",

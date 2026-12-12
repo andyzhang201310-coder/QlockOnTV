@@ -25,6 +25,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BANK = os.path.join(ROOT, 'app', 'src', 'main', 'assets', 'questions.json')
 INDEX = os.path.join(ROOT, 'tools', 'vocab_index.json')
 MEAN = os.path.join(ROOT, 'tools', 'vocab_mean.txt')
+# 近义冲突对（「乡村 / 村庄」这类同时出现就有两个答案的释义）
+CONFLICTS = os.path.join(ROOT, 'tools', 'vocab_conflicts.txt')
 SUBJECT = '小学必备词汇'
 PREFIX = 'vocab-'
 
@@ -75,6 +77,14 @@ def bad(m):
             or any(c in m for c in '。？！,'))
 
 
+def norm_gloss(s):
+    """与 tools/audit_vocab_options.py 的 norm() 保持一致：冲突表就是按这个口径写的。"""
+    s = (s or '').strip()
+    s = re.sub(r'[（(][^）)]*[）)]', '', s)
+    s = re.sub(r'[\s；;，,。.、·\-—…"“”\'‘’]', '', s)
+    return re.sub(r'^(的|地|得)', '', s)
+
+
 def build(questions):
     words = load_json(INDEX)
     extra = extra_meanings()
@@ -104,6 +114,21 @@ def build(questions):
             by_page[r['p']].append(r['w'])
     pool = sorted(set(meanings.values()))
     rng = random.Random(20261115)
+    # v1.10.12：同课词往往就是近义词（village / countryside / town 挤在一页），
+    # 直接拿来当干扰项会出「两个都对」的题（village 的选项里 乡村 与 村庄 并存）。
+    # 冲突对由 tools/audit_vocab_options.py --screen 批量判出来，存在 vocab_conflicts.txt。
+    conf = set()
+    if os.path.exists(CONFLICTS):
+        with io.open(CONFLICTS, encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                parts = [p for p in re.split(r'\t|\s*\|\s*', line) if p]
+                if len(parts) >= 2:
+                    a, b = norm_gloss(parts[0]), norm_gloss(parts[1])
+                    conf.add((a, b))
+                    conf.add((b, a))
 
     def distractors(w, page):
         right = meanings[w]
@@ -117,6 +142,9 @@ def build(questions):
                 continue
             # 「肉 / 牛肉」这类互相包含的词不放在同一题里，免得靠字面猜
             if m in right or right in m:
+                continue
+            # 近义/同义：「乡村 / 村庄」，选哪个都算对，必须换掉
+            if (norm_gloss(right), norm_gloss(m)) in conf:
                 continue
             out.append(m)
             if len(out) == 3:
@@ -165,12 +193,11 @@ def main():
         return
     doc['questions'] = merged
     doc['count'] = len(merged)
-    # v1.10.8 起题库已升到 10；重跑本脚本只能往上带，不能把版本降回去
-    doc['version'] = max(9, int(doc.get('version', 9)))
+    # v1.10.12 起干扰项换过（近义冲突表），题库版本必须往上带，设备端才会迁移
+    doc['version'] = max(11, int(doc.get('version', 9)))
     doc['note'] = doc.get('note', '') + (
-        ' v9 追加「小学必备词汇」分类 %d 题：取自《一本·小学英语必备词汇》'
-        '索引全部词条，一词一题考中文词义，grade=0 表示全年级通用，'
-        '可在后台「答题范围」单独勾选。' % len(items))
+        ' v11 换掉「小学必备词汇」里近义干扰项（village 的 乡村/村庄 这类两个都对）：'
+        '冲突对见 tools/vocab_conflicts.txt，由 tools/audit_vocab_options.py 批量判定。')
     with io.open(BANK, 'w', encoding='utf-8') as f:
         json.dump(doc, f, ensure_ascii=False, separators=(',', ':'))
     print('\n已写入 %s (version=%d, count=%d)' % (BANK, doc['version'], len(merged)))
