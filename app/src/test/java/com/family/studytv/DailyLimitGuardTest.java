@@ -246,20 +246,45 @@ public class DailyLimitGuardTest {
     }
 
     @Test
-    public void 已放行时手动催题不弹任何页面() throws Exception {
+    public void 已放行时手动催题仍弹次数已用完页() throws Exception {
         rules(true, 3);
         rounds(3);
         Rules.grantLimitPass(ctx);
+        assertTrue("放行不等于额度恢复", Rules.quizExhausted(ctx));
+        assertFalse("放行后不再自动锁屏", Rules.limitLocked(ctx));
 
         GuardService svc = Robolectric.setupService(GuardService.class);
         Intent show = new Intent(ctx, GuardService.class);
         show.setAction(GuardService.ACTION_SHOW_NOW);
         svc.onStartCommand(show, 0, 0);
 
-        assertNull("已放行：今天既不弹题也不锁屏",
-                Shadows.shadowOf(svc).getNextStartedActivity());
-        assertFalse(QuizActivity.running);
-        assertEquals(3, Rules.roundsToday(ctx));
+        // v1.10.10：家长从「今天的次数已用完」点立即解锁回到桌面后，再点「立即弹一次题」
+        // 想确认按钮生效，电视必须照样把「今天的次数已用完」页显示出来，而不是静默无反应。
+        Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("已放行也不该静默：手动催题要给出明确反馈", i);
+        assertEquals(LimitActivity.class.getName(), i.getComponent().getClassName());
+        assertTrue("这一页要带强制标记，按 HOME 逃到桌面后才会被拉回",
+                i.getBooleanExtra(LimitActivity.EXTRA_FORCE, false));
+        assertFalse("额度用满时不能改弹答题页", QuizActivity.running);
+        assertEquals("锁屏页不算一轮", 3, Rules.roundsToday(ctx));
+    }
+
+    @Test
+    public void 额度未满时手动催题弹答题页() throws Exception {
+        rules(true, 3);
+        rounds(2);   // 上限 3 轮，今天只弹了 2 轮
+        assertFalse(Rules.quizExhausted(ctx));
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 0);
+
+        Intent i = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("额度没用完时手动催题要真的弹题", i);
+        assertEquals(QuizActivity.class.getName(), i.getComponent().getClassName());
+        assertEquals("真弹出才算一轮", 3, Rules.roundsToday(ctx));
+        assertFalse("不该弹锁屏页", LimitActivity.running);
     }
 
     @Test

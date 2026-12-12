@@ -780,7 +780,7 @@
             <div class="ctl"><div class="stepper" data-key="wrongReviewSeconds" data-min="0" data-max="300"></div><span class="unit">秒</span></div></div>
           <div class="f"><div class="lbl"><b>学习页字号</b><small>电视上题干与选项文字一起缩放；保存后正在答题的页面立即生效，没答题时点「预览效果」弹出一题查看</small></div>
             <div class="ctl"><div class="stepper" data-key="fontScale" data-min="75" data-max="200" data-step="5"></div><span class="unit">%</span><button id="btnFontPreview" class="mini">预览效果</button></div></div>
-          <div class="f"><div class="lbl"><b>启用每日轮数上限</b><small>按「实际弹出答题页」计数，跨天自动清零。用满后电视会锁在「今天的次数已用完」整屏页，次日 0 点恢复；家长当天要放行，在首页或「快捷操作」页点「立即解锁」即可。放行只解除锁屏，今日仍不再弹题；想继续用就调高上限或关掉本开关</small></div>
+          <div class="f"><div class="lbl"><b>启用每日轮数上限</b><small>按「实际弹出答题页」计数，跨天自动清零。用满后电视会锁在「今天的次数已用完」整屏页，次日 0 点恢复；家长当天要放行，在首页或「快捷操作」页点「立即解锁」即可。放行只解除锁屏与自动弹题，额度本身不恢复；想继续练习就调高上限或关掉本开关</small></div>
             <div class="ctl"><div class="switch" data-bool="roundsLimitEnabled"><i></i></div></div></div>
           <div class="f" data-when="roundsLimit"><div class="lbl"><b>每天最多弹题</b></div>
             <div class="ctl"><div class="stepper" data-key="roundsPerDay" data-min="1" data-max="100"></div><span class="unit">轮</span></div></div>
@@ -1399,7 +1399,7 @@
     } else if (state.limitLocked) {
       roundsTag = '已用完 · 电视锁屏中';
     } else if (state.limitReached) {
-      roundsTag = state.limitPassedToday ? '已用完 · 今日已放行（不再弹题）' : '已用完';
+      roundsTag = state.limitPassedToday ? '已用完 · 今日已放行' : '已用完';
     } else {
       roundsTag = state.ruleAllowedNow ? '时段允许' : '时段停用';
     }
@@ -1620,7 +1620,7 @@
       box.innerHTML = '<span class="badge on">额度正常</span> 今日已弹 <b>' + used + ' / ' + cap + '</b> 轮';
     } else if (state.limitPassedToday) {
       box.innerHTML = '<span class="badge on">今日已放行</span> 今日已弹 <b>' + used + ' / ' + cap
-        + '</b> 轮 · 电视不再锁屏、也不再自动弹题；想继续练习请调高每日轮数或关掉上限';
+        + '</b> 轮 · 电视不再锁屏、也不再自动弹题；手动点「立即弹一次题」仍会显示「今天的次数已用完」页；想继续练习请调高每日轮数或关掉上限';
     } else {
       box.innerHTML = '<span class="badge off">已用完</span> 今日已弹 <b>' + used + ' / ' + cap
         + '</b> 轮 · 点「立即弹一次题」电视会直接显示「今天的次数已用完」页面，点「立即解锁」即可放行看电视';
@@ -1658,17 +1658,9 @@
         return loadState();
       }
       if (r && r.action === 'limit') {
-        toast('今日次数已用完，电视上已弹出「今天的次数已用完」页面；需要放行请点「立即解锁」', 4600);
-        return loadState();
-      }
-      if (r && r.action === 'none') {
-        toast('今天次数已用完且已放行：电视不弹题、也不再锁屏', 4200);
-        return loadState();
-      }
-      if (r && (r.limitReached || r.limit)) {
         toast(r.limitPassed
-          ? '今天次数已用完，家长已放行，今日不再弹题'
-          : '今天次数已用完，电视上显示的是「今天的次数已用完」锁屏页', 4200);
+          ? '今日次数已用完（已放行过也一样）：电视上已弹出「今天的次数已用完」页；想让它彻底不再冒出来，请调高每日轮数或关掉上限'
+          : '今日次数已用完，电视上已弹出「今天的次数已用完」页面；需要放行请点「立即解锁」', 4600);
         return loadState();
       }
       toast('电视端已弹出题目');
@@ -1681,10 +1673,10 @@
     }).catch(function (e) { toast(e.message, 3200); });
   };
   $('btnUnlock').onclick = function () {
-    if (!confirm('立即解锁会关掉电视上正在显示的答题弹窗或「今天的次数已用完」锁屏页；\n如果今天次数已用完，解锁后今天不再锁屏、也不再弹题。确定放行吗？')) { return; }
+    if (!confirm('立即解锁会关掉电视上正在显示的答题弹窗或「今天的次数已用完」锁屏页；\n如果今天次数已用完，解锁后今天不再锁屏、也不再自动弹题（手动点「立即弹一次题」仍会显示「今天的次数已用完」页）。确定放行吗？')) { return; }
     api('/api/unlock', { method: 'POST', body: '{}' }).then(function (r) {
       toast(r && r.limitPassed
-        ? '已解锁：电视上的锁屏页已关闭，今天不再锁屏也不再弹题，可以正常看电视了'
+        ? '已解锁：电视上的锁屏页已关闭，今天不再锁屏也不再自动弹题，可以正常看电视了'
         : '已解锁，孩子可以继续看电视；下一轮从现在重新计时', 3800);
       setTimeout(loadState, 700);
     }).catch(function (e) { toast(e.message, 3200); });

@@ -1072,18 +1072,20 @@ public class HttpServer {
             Intent i = new Intent(ctx, GuardService.class);
             i.setAction(GuardService.ACTION_SHOW_NOW);
             GuardService.start(ctx, i);
-            // v1.10.3：额度用满时一律不再出题。未放行 → 锁屏页；已放行 → 今天彻底不弹。
-            // 两种情况都要让后台给出对应提示，不能再说「电视端已弹出题目」。
+            // v1.10.10：手动催题只看额度，不看家长是否放行。
+            //   额度用满 → 电视上一定显示「今天的次数已用完」页面（放行过也一样，
+            //              让家长一眼确认按钮生效了；且这一页带强制标记，被 HOME 压后台会被拉回）
+            //   额度未满 → 正常答题页
             boolean exhausted = Rules.quizExhausted(ctx);
             boolean passed = Rules.limitPassedToday(ctx);
-            // v1.10.9：告诉后台电视上实际弹的是哪一张页面
+            // v1.10.9 起告诉后台电视上实际弹的是哪一张页面
             //   limit = 「今天的次数已用完」锁屏页
-            //   none  = 额度已用满且家长已放行，什么都不弹
             //   quiz  = 正常答题页
-            boolean limitPage = Prefs.isEnabled() && exhausted && !passed;
+            // v1.10.10 去掉了「none」：已放行也不再静默，一律给 limit 页。
+            boolean limitPage = Prefs.isEnabled() && exhausted;
             JSONObject ok = new JSONObject();
             ok.put("ok", true);
-            ok.put("action", limitPage ? "limit" : (exhausted && passed ? "none" : "quiz"));
+            ok.put("action", limitPage ? "limit" : "quiz");
             ok.put("limit", Rules.limitLocked(ctx));
             ok.put("limitReached", exhausted);
             ok.put("limitPassed", passed);

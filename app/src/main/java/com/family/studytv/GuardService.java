@@ -179,13 +179,15 @@ public class GuardService extends Service {
             onQuizPassed();
         } else if (ACTION_SHOW_NOW.equals(action)) {
             quizShowing = false;
-            // v1.10.9：家长在「快捷操作」手动点「立即弹一次题」时的专属语义 ——
-            // 今日额度已用满且尚未放行，就直接给「今天的次数已用完」锁屏页，
-            // 而不是静默什么都不弹。这里不走 limitLocked()：它要求「启用拦截 + 自动弹题」
-            // 同时开着，家长把自动弹题关掉（只想手动催题）时手动催题会毫无反应。
-            // 总开关关掉（家长暂停拦截）仍然尊重，不锁屏。
-            if (Prefs.isEnabled() && Rules.quizExhausted(this)
-                    && !Rules.limitPassedToday(this)) {
+            // 家长在「快捷操作」手动点「立即弹一次题」时的专属语义（v1.10.10 收口为两条）：
+            //   ① 今日额度已用满 → 一律给「今天的次数已用完」整屏页
+            //   ② 额度没用完     → 正常弹答题页
+            // 这里刻意不看 limitPassedToday()：v1.10.9 曾把「已放行」当成「什么都不弹」，
+            // 家长解锁后再点这一下会毫无反应，看不出按钮到底有没有生效。放行只解除锁屏与
+            // 自动弹题，不解除额度本身，「今天已经弹满了」这个事实该在电视上照样说出来。
+            // 也不走 limitLocked()：它要求「启用拦截 + 自动弹题」同时开着，家长把自动弹题
+            // 关掉（只想手动催题）时手动催题会静默失效。总开关关掉（家长暂停拦截）仍尊重，不锁屏。
+            if (Prefs.isEnabled() && Rules.quizExhausted(this)) {
                 showLimit(true);
             } else {
                 showQuiz();

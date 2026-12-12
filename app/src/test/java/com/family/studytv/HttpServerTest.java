@@ -530,7 +530,10 @@ public class HttpServerTest {
             JSONObject o = new JSONObject(r[1]);
             assertTrue("用满时接口必须明确告诉后台没有弹题", o.optBoolean("limitReached"));
             assertTrue(o.optBoolean("limitPassed"));
-            assertFalse("家长已放行，不该再锁屏", o.optBoolean("limit"));
+            assertFalse("家长已放行，不该再自动锁屏", o.optBoolean("limit"));
+            // v1.10.10：已放行时手动催题仍会弹「今天的次数已用完」页，
+            // 接口要如实告诉后台它弹的是哪一张，后台才能给出对应提示。
+            assertEquals("limit", o.optString("action"));
         } finally {
             Rules.save(c, before);
             c.getSharedPreferences("studytv", Context.MODE_PRIVATE).edit()
