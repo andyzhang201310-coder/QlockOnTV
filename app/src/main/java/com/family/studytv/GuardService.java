@@ -287,7 +287,9 @@ public class GuardService extends Service {
         boolean quiet = !timeAllowed(this, now);
 
         // 0) 今天次数已用完（每日轮数上限）：不管在不在时段内，开电视就是锁屏页
-        if (Rules.limitLocked(this)) {
+        // v1.10.17：但最后一轮刚答完的「收尾间隔」内不锁屏 —— 直接落到 0.5) 收尾，
+        // 间隔结束后由 15 秒轮询接管锁屏。
+        if (Rules.limitLocked(this) && !Rules.limitGraceActive(this)) {
             showSoon(1500);
             return;
         }
@@ -419,6 +421,16 @@ public class GuardService extends Service {
         // 用 limitLocked()（放行后为 false）。必须排在「把答题页拉回前台」之前：
         // 残留的答题页实例靠 pending 每 2 秒被 ensureVisible 顶回来，看起来就是还在弹题。
         if (Rules.quizExhausted(this)) {
+            // v1.10.17：当天最后一轮刚答完，还在「收尾间隔」里 —— 这段时间照样看电视，
+            // 到点再锁（间隔由 onQuizPassed() 记账）。旧逻辑这里直接锁屏，最后一轮白答。
+            if (Rules.limitGraceActive(this)) {
+                if (Prefs.isPending()) {
+                    Prefs.setPending(false);
+                    Prefs.clearRoundDay();
+                }
+                quizShowing = false;
+                return;
+            }
             // v1.10.11：当天最后一轮刚计完、答题页正在拉起的那一两秒，别抢在它前面弹锁屏页。
             // 否则真机上就是「屏幕闪一下又回到今天的次数已用完」，而这一轮已被吃掉。
             // 页面还活着时同样放它一马：这一轮是它认领的，按 HOME 出去也该被拉回来，
@@ -608,6 +620,10 @@ public class GuardService extends Service {
      *              并允许在按 HOME 逃到桌面后被拉回来。
      */
     private void showLimit(boolean force) {
+        // v1.10.17：最后一轮刚答完的「收尾间隔」内不锁屏（家长手动催出来的强制页不受此限）
+        if (!force && Rules.limitGraceActive(this)) {
+            return;
+        }
         if (LimitActivity.running) {
             if (!LimitActivity.foreground && LimitActivity.allowBringBack) {
                 ensureVisible(this, true);
@@ -785,6 +801,15 @@ public class GuardService extends Service {
         Prefs.setLastPassAt(now);
         long raw = now + intervalMs();
         Prefs.setDueAtAlignedTo(raw, alignedDue(this, raw));
+        // v1.10.17：刚答完的是当天最后一轮 → 留一个「收尾间隔」再锁屏。
+        // 额度在弹出那一刻就计满了，旧逻辑下一次 15 秒轮询就把电视整屏锁掉，
+        // 第 4 轮等于白答（4 轮 × 15 分钟只剩 45 分钟能看）。
+        // 间隔长度取原始 interval，不用对齐后的 dueAt —— 那可能被顺延到第二天的可用时段。
+        if (Rules.quizExhausted(this)) {
+            Rules.armLimitGrace(this, raw);
+        } else {
+            Rules.clearLimitGrace(this);   // 不是最后一轮：别留着上一轮的旧间隔
+        }
         scheduleAlarm(this);
         updateNotification();
     }

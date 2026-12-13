@@ -1439,6 +1439,9 @@ public class HttpServer {
             o.put("limitReached", Rules.quizExhausted(ctx));
             o.put("limitLocked", Rules.limitLocked(ctx));
             o.put("limitPassedToday", Rules.limitPassedToday(ctx));
+            // v1.10.17：最后一轮答完后的收尾间隔（0 = 不在收尾）。后台据此显示
+            // 「已用完 · 收尾中」，否则家长会以为额度满了电视却没锁是又漏了。
+            o.put("limitGraceUntil", Rules.limitGraceUntil(ctx));
             int reviewGap = Rules.reviewGap(rules);
             o.put("reviewDue", Rules.wrongIds(ctx).size());
             o.put("reviewReady", Rules.dueWrongIds(ctx, reviewGap).size());

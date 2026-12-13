@@ -132,6 +132,11 @@ public class MainActivity extends Activity {
     private void gotoQuiz() {
         // v1.10.3：额度用满是硬闸门；家长放行只解除锁屏页，不能因此又进答题页。
         if (Rules.quizExhausted(this)) {
+            // v1.10.17：最后一轮刚答完的「收尾间隔」内电视本来就没锁着，点图标不该跳锁屏页
+            if (Rules.limitGraceActive(this)) {
+                finish();
+                return;
+            }
             if (Rules.limitLocked(this)) {
                 // 未放行：点图标进来也要撞锁屏页，不能直接进答题
                 try {

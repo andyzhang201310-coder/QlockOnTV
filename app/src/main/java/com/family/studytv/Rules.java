@@ -54,6 +54,8 @@ public final class Rules {
     private static final String KEY_GROW_MASTERED = "rules_grow_mastered";
     /** 轮数用完锁屏：家长当天放行的日期（YYYY-M-D），跨天自动失效 */
     private static final String KEY_LIMIT_PASS_DATE = "rules_limit_pass_date";
+    private static final String KEY_LIMIT_GRACE_UNTIL = "rules_limit_grace_until";
+    private static final String KEY_LIMIT_GRACE_DAY = "rules_limit_grace_day";
 
     private static final int SLOTS_PER_DAY = 48;
     private static final int SLOT_MINUTES = 30;
@@ -684,7 +686,8 @@ public final class Rules {
      */
     public static void resetTodayRounds(Context c) {
         sp(c).edit().putString(KEY_ROUND_DATE, today(System.currentTimeMillis()))
-                .putInt(KEY_ROUND_COUNT, 0).apply();
+                .putInt(KEY_ROUND_COUNT, 0)
+                .remove(KEY_LIMIT_GRACE_UNTIL).remove(KEY_LIMIT_GRACE_DAY).apply();
     }
 
     public static void noteRound(Context c) {
@@ -751,6 +754,43 @@ public final class Rules {
     /** 家长手动放行：今天余下时间不再锁屏，也不再弹题；跨天自动恢复 */
     public static void grantLimitPass(Context c) {
         sp(c).edit().putString(KEY_LIMIT_PASS_DATE, today(System.currentTimeMillis())).apply();
+    }
+
+    // ------------------------------------------------------------------ 最后一轮的收尾间隔（v1.10.17）
+    //
+    // 额度是在「这一轮弹出」时就已经计满的（先计轮再拉页面）。于是 4 轮 × 15 分钟
+    // 以前只有 45 分钟能看：第 4 轮一答完，下一次 15 秒轮询就撞额度闸门整屏锁掉，
+    // 最后一轮等于白答。现在通关那一刻留一个「收尾间隔」，间隔内不锁屏，
+    // 到了才锁 —— 4 轮真正换满 4 段观看时间。
+
+    /**
+     * 记下「最后一轮已答完，收到某个时刻为止不锁屏」。
+     *
+     * @param untilMs 收尾间隔结束的绝对时刻（建议 {@code now + interval}，
+     *                不要用对齐后的 dueAt —— 那可能被顺延到第二天的可用时段）
+     */
+    public static void armLimitGrace(Context c, long untilMs) {
+        sp(c).edit().putLong(KEY_LIMIT_GRACE_UNTIL, untilMs)
+                .putString(KEY_LIMIT_GRACE_DAY, todayKey()).apply();
+    }
+
+    /** 收尾间隔是否有效：只认今天记下的那条，跨过 0 点自动作废 */
+    public static boolean limitGraceActive(Context c) {
+        long until = sp(c).getLong(KEY_LIMIT_GRACE_UNTIL, 0L);
+        if (until <= 0L) {
+            return false;
+        }
+        return todayKey().equals(sp(c).getString(KEY_LIMIT_GRACE_DAY, ""))
+                && System.currentTimeMillis() < until;
+    }
+
+    /** 收尾间隔结束时刻（没记过返回 0），供锁屏页/后台说明剩余时间 */
+    public static long limitGraceUntil(Context c) {
+        return limitGraceActive(c) ? sp(c).getLong(KEY_LIMIT_GRACE_UNTIL, 0L) : 0L;
+    }
+
+    public static void clearLimitGrace(Context c) {
+        sp(c).edit().remove(KEY_LIMIT_GRACE_UNTIL).remove(KEY_LIMIT_GRACE_DAY).apply();
     }
 
     /** 改规则（比如调高每日轮数）时清掉放行标记，让新上限立刻生效 */

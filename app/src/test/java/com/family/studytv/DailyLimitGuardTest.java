@@ -573,7 +573,7 @@ public class DailyLimitGuardTest {
     // ---------------------------------------------------------------- 额度口径：4 轮到底能看多久
 
     @Test
-    public void 最后一轮答完后下一次轮询就锁屏不再多给一个间隔() throws Exception {
+    public void 最后一轮答完还留一个间隔再锁屏() throws Exception {
         rules(true, 1);      // 上限 1 轮，第 1 轮就是当天最后一轮
         rounds(0);
 
@@ -583,6 +583,9 @@ public class DailyLimitGuardTest {
         svc.onStartCommand(show, 0, 1);
         assertEquals("这一轮已计进今日额度", 1, Rules.roundsToday(ctx));
         assertTrue(Rules.quizExhausted(ctx));
+        Intent first = Shadows.shadowOf(svc).getNextStartedActivity();   // 先消费掉拉起答题页那条
+        assertNotNull(first);
+        assertEquals(QuizActivity.class.getName(), first.getComponent().getClassName());
 
         // 孩子把这 5 题答完（远超 10 秒预留窗口），通关后答题页 finish
         Prefs.setRoundReservedAt(0L);
@@ -593,15 +596,56 @@ public class DailyLimitGuardTest {
         passed.setAction(GuardService.ACTION_QUIZ_PASSED);
         svc.onStartCommand(passed, 0, 2);
         assertFalse("通关后清 pending", Prefs.isPending());
+        assertTrue("最后一轮答完要留一个收尾间隔，否则这一轮等于白答",
+                Rules.limitGraceActive(ctx));
 
-        // 守护服务下一次 15 秒轮询
+        // 守护服务下一次 15 秒轮询：收尾间隔内不许锁屏
         Intent tick = new Intent(ctx, GuardService.class);
         tick.setAction(GuardService.ACTION_TICK);
         svc.onStartCommand(tick, 0, 3);
+        assertNull("收尾间隔内照常看电视，不该弹锁屏页",
+                Shadows.shadowOf(svc).getNextStartedActivity());
 
-        Intent next = Shadows.shadowOf(svc).getNextStartedActivity();
-        assertNotNull("额度已满：答完最后一轮后紧接着就该弹锁屏页", next);
-        assertEquals("最后一轮之后没有额外自由时间，直接锁屏",
-                LimitActivity.class.getName(), next.getComponent().getClassName());
+        // 间隔走完（把结束时刻挪到过去模拟 15 分钟过去）
+        Rules.armLimitGrace(ctx, System.currentTimeMillis() - 1000L);
+        assertFalse(Rules.limitGraceActive(ctx));
+        svc.onStartCommand(tick, 0, 4);
+        Intent lock = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("间隔到了就该锁屏", lock);
+        assertEquals(LimitActivity.class.getName(), lock.getComponent().getClassName());
+    }
+
+    @Test
+    public void 收尾间隔跨天就作废() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Rules.armLimitGrace(ctx, System.currentTimeMillis() + 600000L);
+        assertTrue(Rules.limitGraceActive(ctx));
+
+        sp().edit().putString("rules_limit_grace_day", "2000-1-1").apply();
+        assertFalse("跨天必须作废，否则第二天额度满着却整天不锁", Rules.limitGraceActive(ctx));
+    }
+
+    @Test
+    public void 清零会顺手清掉收尾间隔() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Rules.armLimitGrace(ctx, System.currentTimeMillis() + 600000L);
+
+        Rules.resetTodayRounds(ctx);
+        assertFalse("清零后额度已恢复，收尾间隔没有意义了", Rules.limitGraceActive(ctx));
+    }
+
+    @Test
+    public void 收尾间隔内点图标不跳锁屏页() throws Exception {
+        rules(true, 3);
+        rounds(3);
+        Rules.armLimitGrace(ctx, System.currentTimeMillis() + 600000L);
+
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).create();
+        assertTrue(c.get().isFinishing());
+        assertNull("收尾间隔内电视本来就没锁，点图标不该撞锁屏页",
+                Shadows.shadowOf(c.get()).getNextStartedActivity());
+        destroy(c);
     }
 }

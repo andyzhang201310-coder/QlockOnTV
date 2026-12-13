@@ -1403,7 +1403,9 @@
     } else if (state.limitLocked) {
       roundsTag = '已用完 · 电视锁屏中';
     } else if (state.limitReached) {
-      roundsTag = state.limitPassedToday ? '已用完 · 今日已放行' : '已用完';
+      // v1.10.17：最后一轮答完后的收尾间隔 —— 额度已满但还没锁，说清楚免得当成漏锁
+      roundsTag = state.limitGraceUntil > 0 ? '已用完 · 收尾中（到点自动锁）'
+        : (state.limitPassedToday ? '已用完 · 今日已放行' : '已用完');
     } else {
       roundsTag = state.ruleAllowedNow ? '时段允许' : '时段停用';
     }
@@ -1622,6 +1624,9 @@
     box.style.display = '';
     if (!full) {
       box.innerHTML = '<span class="badge on">额度正常</span> 今日已弹 <b>' + used + ' / ' + cap + '</b> 轮';
+    } else if (state.limitGraceUntil > 0) {
+      box.innerHTML = '<span class="badge on">收尾中</span> 今日已弹 <b>' + used + ' / ' + cap
+        + '</b> 轮 · 最后一轮刚答完，这一段是收尾时间；到点电视会自动锁在「今天的次数已用完」页，明天 0 点恢复';
     } else if (state.limitPassedToday) {
       box.innerHTML = '<span class="badge on">今日已放行</span> 今日已弹 <b>' + used + ' / ' + cap
         + '</b> 轮 · 电视不再锁屏、也不再自动弹题；手动点「立即弹一次题」仍会显示「今天的次数已用完」页；想继续练习请调高每日轮数或关掉上限';
