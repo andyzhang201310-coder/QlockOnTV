@@ -569,4 +569,39 @@ public class DailyLimitGuardTest {
         assertFalse("额度没恢复就不该关这张页", c.get().isFinishing());
         destroy(c);
     }
+
+    // ---------------------------------------------------------------- 额度口径：4 轮到底能看多久
+
+    @Test
+    public void 最后一轮答完后下一次轮询就锁屏不再多给一个间隔() throws Exception {
+        rules(true, 1);      // 上限 1 轮，第 1 轮就是当天最后一轮
+        rounds(0);
+
+        GuardService svc = Robolectric.setupService(GuardService.class);
+        Intent show = new Intent(ctx, GuardService.class);
+        show.setAction(GuardService.ACTION_SHOW_NOW);
+        svc.onStartCommand(show, 0, 1);
+        assertEquals("这一轮已计进今日额度", 1, Rules.roundsToday(ctx));
+        assertTrue(Rules.quizExhausted(ctx));
+
+        // 孩子把这 5 题答完（远超 10 秒预留窗口），通关后答题页 finish
+        Prefs.setRoundReservedAt(0L);
+        QuizActivity.running = false;
+        QuizActivity.foreground = false;
+        QuizActivity.allowBringBack = false;
+        Intent passed = new Intent(ctx, GuardService.class);
+        passed.setAction(GuardService.ACTION_QUIZ_PASSED);
+        svc.onStartCommand(passed, 0, 2);
+        assertFalse("通关后清 pending", Prefs.isPending());
+
+        // 守护服务下一次 15 秒轮询
+        Intent tick = new Intent(ctx, GuardService.class);
+        tick.setAction(GuardService.ACTION_TICK);
+        svc.onStartCommand(tick, 0, 3);
+
+        Intent next = Shadows.shadowOf(svc).getNextStartedActivity();
+        assertNotNull("额度已满：答完最后一轮后紧接着就该弹锁屏页", next);
+        assertEquals("最后一轮之后没有额外自由时间，直接锁屏",
+                LimitActivity.class.getName(), next.getComponent().getClassName());
+    }
 }
