@@ -442,8 +442,11 @@ public class GuardService extends Service {
         // v1.10.2：实例还在但已被 HOME 压到后台（连按主菜单时系统 app-switch 保护把
         // 拉回请求静默丢弃）。旧逻辑只看 running 就 return，于是后台一直显示
         // 「答题弹窗显示中」、电视上却是桌面，再也不会有人把界面拉回来。
+        // v1.10.13：强制锁屏页只在「今天额度确实用满」期间才算有效，否则跨天之后
+        // 轮询还会把昨天那一页一遍遍拉回孩子面前（早上开机就是「今天的次数已用完」）。
+        boolean forceLimitAlive = LimitActivity.forceLocked && Rules.quizExhausted(this);
         boolean limitHidden = LimitActivity.running && LimitActivity.allowBringBack
-                && (Rules.limitLocked(this) || LimitActivity.forceLocked);
+                && (Rules.limitLocked(this) || forceLimitAlive);
         if ((QuizActivity.running && QuizActivity.allowBringBack) || limitHidden) {
             ensureVisible(this, limitHidden);
             return;
@@ -635,8 +638,11 @@ public class GuardService extends Service {
         // v1.10.9：家长手动催出来的强制锁屏页不受 limitLocked()（自动弹题开关）约束。
         // v1.10.11：但「当天最后一轮」计完就已是用满状态，这一页是它认领的，必须能拉回，
         // 否则孩子按一次 HOME 就白丢这一轮（页面还活着却永远回不到屏幕）。
+        // v1.10.13：强制页只在「今天额度用满」时有效 —— 否则跨天之后昨天那张页会被
+        // 每 15 秒拉回来一次，孩子早上开机就撞上「今天的次数已用完」。
+        boolean forceLimitAlive = LimitActivity.forceLocked && Rules.quizExhausted(this);
         boolean boundaryOwner = !limit && QuizActivity.running && Prefs.roundReservedAt() > 0;
-        if (limit ? (!Rules.limitLocked(this) && !LimitActivity.forceLocked)
+        if (limit ? (!Rules.limitLocked(this) && !forceLimitAlive)
                 : (!Prefs.isPending() || (Rules.quizExhausted(this) && !boundaryOwner))) {
             return;
         }

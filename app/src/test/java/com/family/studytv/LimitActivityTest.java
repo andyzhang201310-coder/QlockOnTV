@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.Intent;
 import android.hardware.display.DisplayManager;
 import android.os.PowerManager;
 import android.view.Display;
@@ -113,6 +114,55 @@ public class LimitActivityTest {
         Rules.grantLimitPass(ctx);
         controller = Robolectric.buildActivity(LimitActivity.class).setup();
         assertTrue(controller.get().isFinishing());
+    }
+
+    /** v1.10.13 真机报障：昨天家长手动催出来的强制页，早上开机还挂在电视上 */
+    @Test
+    public void 跨天后强制锁屏页自己退出() throws Exception {
+        limit(true, 3, 3);
+        // 昨天用满 3 轮，今天还没弹过任何一轮
+        String yesterday = dayOffset(-1);
+        ctx.getSharedPreferences("studytv", Context.MODE_PRIVATE).edit()
+                .putString("rules_round_date", yesterday)
+                .putInt("rules_round_count", 3).apply();
+        Intent intent = new Intent(ctx, LimitActivity.class)
+                .putExtra(LimitActivity.EXTRA_FORCE, true);
+        controller = Robolectric.buildActivity(LimitActivity.class, intent).setup();
+        assertTrue("今天的额度已归零，昨天那一页不能继续挂着", controller.get().isFinishing());
+    }
+
+    /** 同一天内额度确实用满：强制页照旧保留（v1.10.9 的语义不能回退） */
+    @Test
+    public void 当天用满时强制锁屏页照旧保留() throws Exception {
+        limit(true, 3, 3);
+        Intent intent = new Intent(ctx, LimitActivity.class)
+                .putExtra(LimitActivity.EXTRA_FORCE, true);
+        controller = Robolectric.buildActivity(LimitActivity.class, intent).setup();
+        assertFalse(controller.get().isFinishing());
+    }
+
+    /** 页面一直开着跨过 0 点（孩子睡前没关电视）：看门狗要自己把它收掉 */
+    @Test
+    public void 停在屏幕上跨天后自动退出() throws Exception {
+        limit(true, 3, 3);
+        Intent intent = new Intent(ctx, LimitActivity.class)
+                .putExtra(LimitActivity.EXTRA_FORCE, true);
+        controller = Robolectric.buildActivity(LimitActivity.class, intent).setup();
+        assertFalse(controller.get().isFinishing());
+
+        ctx.getSharedPreferences("studytv", Context.MODE_PRIVATE).edit()
+                .putString("rules_round_date", dayOffset(-1))
+                .putInt("rules_round_count", 3).apply();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+                30, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(controller.get().isFinishing());
+    }
+
+    private static String dayOffset(int days) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.add(java.util.Calendar.DAY_OF_MONTH, days);
+        return c.get(java.util.Calendar.YEAR) + "-" + (c.get(java.util.Calendar.MONTH) + 1)
+                + "-" + c.get(java.util.Calendar.DAY_OF_MONTH);
     }
 
     @Test

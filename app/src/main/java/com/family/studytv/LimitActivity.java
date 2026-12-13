@@ -65,6 +65,9 @@ public class LimitActivity extends Activity {
     /** 已经放行 / 已结束，不再重绘也不再拉回 */
     private boolean released = false;
 
+    /** 停在屏幕上时多久复核一次「这一页还有没有意义」（跨天 / 家长改上限） */
+    private static final long REVALIDATE_MS = 20000L;
+
     private static final int GESTURE_UP_COUNT = 5;
     private static final long GESTURE_GAP_MS = 800;
     private static final long RELAUNCH_MS = 1200;
@@ -101,6 +104,44 @@ public class LimitActivity extends Activity {
             handler.postDelayed(relaunch, RELAUNCH_RETRY_MS);
         }
     };
+
+    /**
+     * 页面一直摆在屏幕上时的定期复核（v1.10.13）。
+     *
+     * <p>真机报障：昨晚家长点「立即弹一次题」留下的这一页，过了 0 点还挂在电视上，
+     * 早上开机第一眼就是「今天的次数已用完」，可当天一轮都还没弹。跨天重置只发生在
+     * 读计数的时候（{@code Rules.roundsToday} 按日期返回 0），没有任何人通知这一页，
+     * 它又是强制页、跳过 onResume 自查，于是彻底赖着不走。
+     * 现在每 20 秒复核一次，跨天 / 家长调高上限 / 关掉上限都当场退出，顺带刷新底部数字。
+     */
+    private final Runnable revalidate = new Runnable() {
+        @Override
+        public void run() {
+            if (released || managing || isFinishing()) {
+                return;
+            }
+            renderLimit();
+            if (!stillValid()) {
+                released = true;
+                allowBringBack = false;
+                handler.removeCallbacks(relaunch);
+                finish();
+                return;
+            }
+            handler.postDelayed(revalidate, REVALIDATE_MS);
+        }
+    };
+
+    /**
+     * 这一页还有没有存在意义。
+     *
+     * <p>非强制页照旧看 {@link Rules#limitLocked} —— 家长放行 / 关掉自动弹题就退出。
+     * 强制页（家长手动催出来）只在「今天额度确实用满」期间有效：跨天 0 点、家长把上限
+     * 调高、把上限关掉，都必须立刻失效，否则昨天的页面会一直留在电视上。
+     */
+    private boolean stillValid() {
+        return forced ? Rules.quizExhausted(this) : Rules.limitLocked(this);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -160,12 +201,19 @@ public class LimitActivity extends Activity {
         hideSystemUi();
         renderLimit();
         // 家长在期间把上限调高或关掉上限：这一页已经没有意义，立刻退出。
-        // v1.10.9：家长手动催出来的强制页跳过自查 —— 关掉「自动弹题」并不代表
+        // v1.10.9：家长手动催出来的强制页跳过「自动弹题开关」自查 —— 关掉「自动弹题」并不代表
         // 额度不存在，手动催题本身就是家长要求把这一页摆到孩子面前。
-        if (!forced && !Rules.limitLocked(this)) {
+        // v1.10.13：但强制页也不能无限期挂着 —— 跨天 0 点额度已归零，它必须自己走，
+        // 否则第二天早上开机看到的就是昨天那张「今天的次数已用完」（真机报障）。
+        if (!stillValid()) {
             released = true;
+            allowBringBack = false;
+            handler.removeCallbacks(relaunch);
             finish();
+            return;
         }
+        handler.removeCallbacks(revalidate);
+        handler.postDelayed(revalidate, REVALIDATE_MS);
     }
 
     @Override
@@ -174,6 +222,7 @@ public class LimitActivity extends Activity {
         foreground = false;
         allowBringBack = !released && !managing && !isFinishing();
         handler.removeCallbacks(relaunch);
+        handler.removeCallbacks(revalidate);
         if (allowBringBack) {
             handler.postDelayed(relaunch, RELAUNCH_MS);
         }
