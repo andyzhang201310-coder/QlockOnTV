@@ -144,6 +144,14 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
+        // v1.10.15：图标进来的这一轮也要记账。旧代码直接把答题页拉起来，不计轮、不置 pending、
+        // 不留预留时间戳 —— 孩子把页面关掉后反复点桌面图标就能无限刷，后台「今日已弹」
+        // 永远停在 0，每日轮数上限等于没开；而且这一页按 HOME 出去也不会被拉回。
+        // 拦截已暂停（家长在测试）时不占额度，仍按原来的直接进答题。
+        // QuizActivity 已经在屏幕上时不重复计轮，只把它带回前台。
+        if (Prefs.isEnabled() && !QuizActivity.running) {
+            GuardService.beginRound(this);
+        }
         try {
             // 答题页可能已经在任务里（家长看完二维码又点了桌面图标），复用它而不是叠一层新的
             startActivity(new Intent(this, QuizActivity.class)

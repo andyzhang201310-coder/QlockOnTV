@@ -496,6 +496,42 @@ public class GuardService extends Service {
         }
     }
 
+    /**
+     * 记下「今天又开了一轮」，并把这一轮的凭据备齐（v1.10.15 从 {@code showQuiz()} 抽出来）。
+     *
+     * <p>两个入口共用：守护服务弹题（定时 / 手动催题 / 开机补题 / 补弹）与
+     * <b>桌面图标</b>（{@code MainActivity.gotoQuiz()}）。图标那条路以前直接把
+     * QuizActivity 拉起来，不计轮、不置 pending、不留预留时间戳 —— 孩子把答题页关掉后
+     * 反复点桌面图标就能无限刷题，后台「今日已弹」永远停在 0，每日轮数上限形同虚设；
+     * 而且这一页按 HOME 出去也不会被拉回（没有 pending 做依据）。
+     *
+     * @return 本轮开始的时间戳（同时写进 roundReservedAt，供答题页额度自查放行）
+     */
+    public static long beginRound(Context c) {
+        // v1.10.11：「今天的次数已用完」页还在屏幕上时（家长往往正是从这一页切到手机上调轮数），
+        // 它在 onPause 里按 allowBringBack 把自己拉回来，会把刚弹出的答题页顶掉 ——
+        // 真机表现就是「屏幕闪一下又回到次数已用完」。拉起答题页之前先把它关掉。
+        if (LimitActivity.running) {
+            LimitActivity.forceUnlock();
+        }
+        Prefs.setPending(true);
+        Rules.noteRound(c);   // 每日轮数上限按「实际弹出」计数
+        // v1.10.14：记下这一轮归属哪一天，答题页跨 0 点还挂在屏幕上时据此作废
+        Prefs.setRoundDay(Rules.todayKey());
+        // v1.10.11：先计轮再拉起，所以当天最后一轮弹出时额度已显示「用满」。留一条时间戳，
+        // 让答题页的额度自查认出「这一轮是刚放行的」，否则它会把自己当成废弃请求关掉
+        // （真机：调高 1 轮 → 闪一下 → 仍显示次数已用完，而这一轮已被吃掉）。
+        long now = System.currentTimeMillis();
+        Prefs.setRoundReservedAt(now);
+        // 给服务实例补上「本轮弹窗显示中」的账，别让 60 秒重试闸门把刚开的一轮挡住
+        GuardService s = alive;
+        if (s != null) {
+            s.lastShowAt = now;
+            s.quizShowing = true;
+        }
+        return now;
+    }
+
     private void showQuiz() {
         if (QuizActivity.running) {
             // 后台「立即弹一次」撞上被 HOME 压后台的界面：不用重新出题，带回来即可
@@ -525,22 +561,9 @@ public class GuardService extends Service {
             }
             return;              // 已放行 → 今天既不弹题也不锁屏
         }
-        // v1.10.11：「今天的次数已用完」页还在屏幕上时（家长往往正是从这一页切到手机上调轮数），
-        // 它在 onPause 里按 allowBringBack 把自己拉回来，会把刚弹出的答题页顶掉 ——
-        // 真机表现就是「屏幕闪一下又回到次数已用完」。拉起答题页之前先把它关掉。
-        if (LimitActivity.running) {
-            LimitActivity.forceUnlock();
-        }
-        quizShowing = true;
-        lastShowAt = System.currentTimeMillis();
-        Prefs.setPending(true);
-        Rules.noteRound(this);   // 每日轮数上限按「实际弹出」计数
-        // v1.10.14：记下这一轮归属哪一天，答题页跨 0 点还挂在屏幕上时据此作废
-        Prefs.setRoundDay(Rules.todayKey());
-        // v1.10.11：先计轮再拉起，所以当天最后一轮弹出时额度已显示「用满」。留一条时间戳，
-        // 让答题页的额度自查认出「这一轮是刚放行的」，否则它会把自己当成废弃请求关掉
-        // （真机：调高 1 轮 → 闪一下 → 仍显示次数已用完，而这一轮已被吃掉）。
-        Prefs.setRoundReservedAt(lastShowAt);
+        // v1.10.15：计轮 / 记归属 / 预留窗口 / 关掉残留锁屏页收进 beginRound()，
+        // 让「桌面图标」那条入口也走同一本账（以前图标进去的那一轮完全不计，可无限刷）。
+        lastShowAt = beginRound(this);
         Intent i = new Intent(this, QuizActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -477,4 +477,57 @@ public class DailyLimitGuardTest {
         assertEquals(LimitActivity.class.getName(), next.getComponent().getClassName());
         destroy(c);
     }
+
+    // ---------------------------------------------------------------- v1.10.15 图标入口记账
+
+    @Test
+    public void 桌面图标进答题页也计一轮() throws Exception {
+        rules(true, 3);
+        rounds(0);
+        assertFalse(Rules.quizExhausted(ctx));
+
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).create();
+        Intent next = Shadows.shadowOf(c.get()).getNextStartedActivity();
+        assertNotNull(next);
+        assertEquals(QuizActivity.class.getName(), next.getComponent().getClassName());
+        assertEquals("图标进去的这一轮必须算进今日额度，否则反复点图标就能无限刷",
+                1, Rules.roundsToday(ctx));
+        assertTrue("要置 pending：按 HOME 出去才会被拉回", Prefs.isPending());
+        assertTrue("要留预留时间戳，否则当天最后一轮会被答题页的额度自查吃掉",
+                Prefs.roundReservedAt() > 0);
+        destroy(c);
+    }
+
+    @Test
+    public void 桌面图标反复点也刷不出额外轮数() throws Exception {
+        rules(true, 1);
+        rounds(0);
+
+        ActivityController<MainActivity> first = Robolectric.buildActivity(MainActivity.class).create();
+        assertEquals("第一次点图标吃掉唯一一轮", 1, Rules.roundsToday(ctx));
+        assertTrue(Rules.quizExhausted(ctx));
+        destroy(first);
+
+        // 第二次点图标：额度已满，只能撞锁屏页，计数不能再涨
+        ActivityController<MainActivity> second = Robolectric.buildActivity(MainActivity.class).create();
+        Intent next = Shadows.shadowOf(second.get()).getNextStartedActivity();
+        assertNotNull(next);
+        assertEquals(LimitActivity.class.getName(), next.getComponent().getClassName());
+        assertEquals("额度用满后再点图标不能计轮", 1, Rules.roundsToday(ctx));
+        destroy(second);
+    }
+
+    @Test
+    public void 拦截暂停时点图标不占额度() throws Exception {
+        rules(true, 3);
+        rounds(0);
+        Prefs.setEnabled(false);
+
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).create();
+        Intent next = Shadows.shadowOf(c.get()).getNextStartedActivity();
+        assertNotNull("家长暂停拦截时照样能进答题页", next);
+        assertEquals(QuizActivity.class.getName(), next.getComponent().getClassName());
+        assertEquals("暂停拦截期间不占每日额度", 0, Rules.roundsToday(ctx));
+        destroy(c);
+    }
 }
