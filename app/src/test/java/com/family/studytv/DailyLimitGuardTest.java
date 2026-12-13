@@ -530,4 +530,43 @@ public class DailyLimitGuardTest {
         assertEquals("暂停拦截期间不占每日额度", 0, Rules.roundsToday(ctx));
         destroy(c);
     }
+
+    // ---------------------------------------------------------------- v1.10.16 快捷操作「今日轮数清零」
+
+    @Test
+    public void 清零后残留在屏上的次数用完页会被关掉() throws Exception {
+        rules(true, 3);
+        rounds(3);
+
+        Intent i = new Intent(ctx, LimitActivity.class);
+        i.putExtra(LimitActivity.EXTRA_FORCE, true);
+        ActivityController<LimitActivity> c =
+                Robolectric.buildActivity(LimitActivity.class, i).create().resume();
+        assertFalse("先确认这张页确实挂在屏幕上", c.get().isFinishing());
+
+        Rules.resetTodayRounds(ctx);
+        GuardService.closeLimitIfDone(ctx);
+        try {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        } catch (Throwable ignored) {
+        }
+        assertTrue("额度恢复后这张页应当场让开，而不是让孩子对着它等 20 秒看门狗",
+                c.get().isFinishing());
+        destroy(c);
+    }
+
+    @Test
+    public void 额度还在用满时不会误关次数用完页() throws Exception {
+        rules(true, 3);
+        rounds(3);
+
+        Intent i = new Intent(ctx, LimitActivity.class);
+        i.putExtra(LimitActivity.EXTRA_FORCE, true);
+        ActivityController<LimitActivity> c =
+                Robolectric.buildActivity(LimitActivity.class, i).create().resume();
+
+        GuardService.closeLimitIfDone(ctx);   // 没清零，额度照样满
+        assertFalse("额度没恢复就不该关这张页", c.get().isFinishing());
+        destroy(c);
+    }
 }

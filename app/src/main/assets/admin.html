@@ -584,9 +584,13 @@
         <div class="btns">
           <button class="unlock" id="btnUnlock" style="max-width:none">立即解锁</button>
         </div>
+        <div class="btns">
+          <button class="warn" id="btnRoundsReset" style="max-width:none">今日轮数清零</button>
+        </div>
         <div class="tip" id="quickLimitTip" style="display:none"></div>
         <div class="tip">
-          「立即解锁」= 家长远程放行：关掉电视上正在显示的答题弹窗，孩子可以正常看电视；下一轮从现在重新计时。
+          「立即解锁」= 家长远程放行：关掉电视上正在显示的答题弹窗，孩子可以正常看电视；下一轮从现在重新计时。<br>
+          「今日轮数清零」= 把今天「已弹 N 轮」的计数归零，额度重新可用，电视上正挂着的「今天的次数已用完」页会当场关掉；只清计数，不解除「今日已放行」、不改每日上限、也不重置「下次弹题」倒计时。
         </div>
       </div>
     </div>
@@ -1679,6 +1683,22 @@
         ? '已解锁：电视上的锁屏页已关闭，今天不再锁屏也不再自动弹题，可以正常看电视了'
         : '已解锁，孩子可以继续看电视；下一轮从现在重新计时', 3800);
       setTimeout(loadState, 700);
+    }).catch(function (e) { toast(e.message, 3200); });
+  };
+  // v1.10.16：今日轮数一键清零。家长想让孩子今天从头开始时不用去规则页改上限。
+  $('btnRoundsReset').onclick = function () {
+    if (!state) { return; }
+    var used = state.roundsToday || 0;
+    var cap = state.roundsPerDay || 0;
+    var head = cap > 0 ? '今日已弹 ' + used + ' / ' + cap + ' 轮' : '今日已弹 ' + used + ' 轮';
+    if (!confirm('把「' + head + '」的计数清零？\n'
+      + '清零后额度重新可用，电视上正挂着的「今天的次数已用完」页会当场关掉，到点照常弹题，今天可以重新从 0 轮开始。\n'
+      + '只清今天的计数：不解除「今日已放行」、不改每日上限、也不重置「下次弹题」倒计时。')) { return; }
+    api('/api/rounds/reset', { method: 'POST', body: '{}' }).then(function (r) {
+      var now = (r && r.roundsToday) || 0;
+      var total = (r && r.roundsPerDay) || cap;
+      toast('今日轮数已清零：' + now + ' / ' + total + ' 轮，电视照常弹题', 3600);
+      return loadState();
     }).catch(function (e) { toast(e.message, 3200); });
   };
 

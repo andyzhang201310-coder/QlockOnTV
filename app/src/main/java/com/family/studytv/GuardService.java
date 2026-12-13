@@ -532,6 +532,19 @@ public class GuardService extends Service {
         return now;
     }
 
+    /**
+     * 额度重新可用（家长一键清零 / 调高上限 / 关掉上限）之后，把屏幕上那张
+     * 「今天的次数已用完」页立刻收掉（v1.10.15）。
+     *
+     * <p>那张页自己有 20 秒看门狗复核，放着不管也会自行退出，但家长刚在手机上按完
+     * 「今日轮数清零」，电视上却还要再挂十几秒，看着就像没生效。
+     */
+    public static void closeLimitIfDone(Context c) {
+        if (LimitActivity.running && !Rules.quizExhausted(c)) {
+            LimitActivity.forceUnlock();
+        }
+    }
+
     private void showQuiz() {
         if (QuizActivity.running) {
             // 后台「立即弹一次」撞上被 HOME 压后台的界面：不用重新出题，带回来即可

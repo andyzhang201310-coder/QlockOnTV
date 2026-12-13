@@ -1113,6 +1113,9 @@ public class HttpServer {
                 return;
             }
             Rules.resetTodayRounds(ctx);
+            // v1.10.16：清零后电视上那张「今天的次数已用完」页应当场让开，
+            // 而不是让孩子对着它等 20 秒看门狗复核。
+            GuardService.closeLimitIfDone(ctx);
             JSONObject o = new JSONObject();
             o.put("ok", true);
             o.put("roundsToday", Rules.roundsToday(ctx));
