@@ -360,6 +360,19 @@ public class DailyLimitGuardTest {
     }
 
     @Test
+    public void 今日计数清零后额度恢复() throws Exception {
+        rules(true, 8);
+        rounds(8);
+        assertTrue("先确认已用满", Rules.quizExhausted(ctx));
+
+        Rules.resetTodayRounds(ctx);
+
+        assertEquals("清零后今天从 0 轮开始", 0, Rules.roundsToday(ctx));
+        assertFalse(Rules.quizExhausted(ctx));
+        assertFalse("额度恢复后不该再锁屏", Rules.limitLocked(ctx));
+    }
+
+    @Test
     public void 总开关关闭时手动催题不锁屏() throws Exception {
         rules(true, 3);
         rounds(3);

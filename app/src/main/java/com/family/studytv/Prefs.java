@@ -287,6 +287,24 @@ public final class Prefs {
         sp().edit().putLong("roundReservedAt", v).apply();
     }
 
+    /**
+     * 这一轮归属的日期（{@code Y-M-D}），由 {@code GuardService.showQuiz()} 计轮时写入。
+     *
+     * <p>v1.10.14：答题页可能跨 0 点还留在屏幕上（电视待机后唤醒），
+     * 这一轮已经算进昨天了，今天再答完就等于白送一轮。页面据此自查作废。
+     */
+    public static String roundDay() {
+        return sp().getString("roundDay", "");
+    }
+
+    public static void setRoundDay(String v) {
+        sp().edit().putString("roundDay", v).apply();
+    }
+
+    public static void clearRoundDay() {
+        sp().edit().remove("roundDay").apply();
+    }
+
     /** 是否处在「服务端刚放行这一轮」的时间窗内 */
     public static boolean roundReservedFresh(long windowMs) {
         long at = roundReservedAt();

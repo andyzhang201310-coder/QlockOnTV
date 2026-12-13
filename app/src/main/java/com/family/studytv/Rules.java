@@ -658,6 +658,11 @@ public final class Rules {
 
     // ------------------------------------------------------------------ 每日轮数 / 加练 / 错题库
 
+    /** 今天的日期键（{@code Y-M-D}），供答题页做跨天自查 */
+    public static String todayKey() {
+        return today(System.currentTimeMillis());
+    }
+
     private static String today(long ts) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(ts);
@@ -668,6 +673,18 @@ public final class Rules {
         SharedPreferences p = sp(c);
         return today(System.currentTimeMillis()).equals(p.getString(KEY_ROUND_DATE, ""))
                 ? p.getInt(KEY_ROUND_COUNT, 0) : 0;
+    }
+
+    /**
+     * 把「今天已弹多少轮」清零（v1.10.14）。
+     *
+     * <p>家长临时想让孩子今天从头开始、或者自己测试时用。
+     * 只动今天的计数，不碰「今日已放行」标记 —— 次数归零之后额度本来就恢复了，
+     * 锁屏与否由 {@link #limitLocked(Context)} 自己算。
+     */
+    public static void resetTodayRounds(Context c) {
+        sp(c).edit().putString(KEY_ROUND_DATE, today(System.currentTimeMillis()))
+                .putInt(KEY_ROUND_COUNT, 0).apply();
     }
 
     public static void noteRound(Context c) {

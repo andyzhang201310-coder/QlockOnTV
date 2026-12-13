@@ -212,6 +212,45 @@ public class QuizActivity extends Activity {
     }
 
     /**
+     * 这一页承载的轮次是否已经不是今天（v1.10.14）。
+     *
+     * <p>电视待机过夜再唤醒时，昨天的答题页还留在任务栈里：它那一轮已经算进昨天，
+     * 今天再答完就等于白送一轮，而且页面上的时钟、进度都还是昨天的。
+     * 这里比对 {@code showQuiz()} 计轮时记下的日期键。
+     *
+     * <p>自由练习不计轮数、也不占今日额度，跨天照常能练，不受这条约束。
+     */
+    private boolean roundDayStale() {
+        if ("practice".equals(Rules.get(this).optString("playMode", "round"))) {
+            return false;
+        }
+        String day = Prefs.roundDay();
+        // 没记过（从旧版本升级上来）时不作判断，避免把正常的一轮误杀
+        return !day.isEmpty() && !day.equals(Rules.todayKey());
+    }
+
+    /**
+     * 昨天那一轮作废：直接退出本页，交回守护服务按今天的额度重新出题。
+     *
+     * <p>清掉 pending 让 {@code checkDue()} 的「补弹」不再指着这一页；
+     * 清掉 roundDay 让今天新弹的那一轮重新记归属。
+     */
+    private void dropStaleRound() {
+        if (bailed || passed || isFinishing() || destroyed) {
+            return;
+        }
+        bailed = true;
+        running = false;
+        foreground = false;
+        allowBringBack = false;
+        Prefs.setPending(false);
+        Prefs.clearRoundDay();
+        handler.removeCallbacks(clockTick);
+        handler.removeCallbacks(relaunch);
+        finish();
+    }
+
+    /**
      * 小孩按 HOME 逃到桌面时把自己拉回来。
      *
      * <p>v1.10.2：连按遥控器主菜单时，系统会在每次 HOME 后刷新 5 秒的 app-switch
@@ -275,6 +314,12 @@ public class QuizActivity extends Activity {
             allowBringBack = false;
             Prefs.setPending(false);
             finish();
+            return;
+        }
+        // v1.10.14：跨天才送达的排队请求（昨天那一轮已经计过）同样作废，
+        // 否则电视待机过夜后一唤醒就是昨天那道题。
+        if (roundDayStale()) {
+            dropStaleRound();
             return;
         }
         // v1.7.33 起不再加 FLAG_TURN_SCREEN_ON：能走到这里说明屏幕本来就亮着，
@@ -716,6 +761,12 @@ public class QuizActivity extends Activity {
         if (bailed) {
             return;
         }
+        // v1.10.14：待机过夜后唤醒，这一页属于昨天那一轮（已被计过）→ 当场作废，
+        // 不能让孩子今天答完昨天这道题还白占一轮额度。
+        if (roundDayStale()) {
+            dropStaleRound();
+            return;
+        }
         // 真的回到前台了：撤掉所有拉回重试，状态卡也据此显示「答题弹窗显示中」
         foreground = true;
         allowBringBack = false;
@@ -1072,6 +1123,12 @@ public class QuizActivity extends Activity {
 
     private void answer(int choice) {
         if (busy || passed || choosingGrade || index >= items.size()) {
+            return;
+        }
+        // v1.10.14：页面一直在屏幕上跨过 0 点（没有 onResume 可触发）时，
+        // 作答这一刻才发现已经不属今天 —— 这一轮算昨天的，别让它绕过今日额度。
+        if (roundDayStale()) {
+            dropStaleRound();
             return;
         }
         final Item it = items.get(index);
@@ -1558,6 +1615,7 @@ public class QuizActivity extends Activity {
         allowBringBack = false;
         long now = System.currentTimeMillis();
         Prefs.setPending(false);
+        Prefs.clearRoundDay();      // v1.10.14：这一轮已结清，跨天自查不再指向它
         Prefs.setLastPassAt(now);
         long raw = now + Prefs.intervalMinutes() * 60000L;
         Prefs.setDueAtAlignedTo(raw, Rules.alignDue(this, raw));
@@ -1656,6 +1714,7 @@ public class QuizActivity extends Activity {
     /** 题库为空时的兜底：不能把电视彻底锁死 */
     private void failOpen() {
         Prefs.setPending(false);
+        Prefs.clearRoundDay();
         long raw = System.currentTimeMillis() + Prefs.intervalMinutes() * 60000L;
         Prefs.setDueAtAlignedTo(raw, Rules.alignDue(this, raw));
         try {

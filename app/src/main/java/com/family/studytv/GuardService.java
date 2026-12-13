@@ -298,6 +298,7 @@ public class GuardService extends Service {
         // 从这里漏出去继续出题并 noteRound()，把 16 轮上限弹成了 23 轮。
         if (Rules.quizExhausted(this)) {
             Prefs.setPending(false);
+            Prefs.clearRoundDay();
             scheduleAlarm(this);
             updateNotification();
             return;
@@ -431,6 +432,7 @@ public class GuardService extends Service {
             }
             if (Prefs.isPending()) {
                 Prefs.setPending(false);   // 让 ensureVisible / bootstrap 都失去拉回依据
+                Prefs.clearRoundDay();
             }
             quizShowing = false;            // 别让「上一轮弹窗」的 60 秒闸门挡住锁屏页
             QuizActivity.forceUnlock();     // 撤掉残留实例的 relaunch 重试并关掉它
@@ -517,6 +519,7 @@ public class GuardService extends Service {
         if (Rules.quizExhausted(this)) {
             quizShowing = false;
             Prefs.setPending(false);
+            Prefs.clearRoundDay();
             if (Rules.limitLocked(this)) {
                 showLimit();     // 未放行 → 整屏锁住
             }
@@ -532,6 +535,8 @@ public class GuardService extends Service {
         lastShowAt = System.currentTimeMillis();
         Prefs.setPending(true);
         Rules.noteRound(this);   // 每日轮数上限按「实际弹出」计数
+        // v1.10.14：记下这一轮归属哪一天，答题页跨 0 点还挂在屏幕上时据此作废
+        Prefs.setRoundDay(Rules.todayKey());
         // v1.10.11：先计轮再拉起，所以当天最后一轮弹出时额度已显示「用满」。留一条时间戳，
         // 让答题页的额度自查认出「这一轮是刚放行的」，否则它会把自己当成废弃请求关掉
         // （真机：调高 1 轮 → 闪一下 → 仍显示次数已用完，而这一轮已被吃掉）。
@@ -739,6 +744,7 @@ public class GuardService extends Service {
         quizShowing = false;
         ensureFails = 0;
         Prefs.setPending(false);
+        Prefs.clearRoundDay();
         long now = System.currentTimeMillis();
         Prefs.setLastPassAt(now);
         long raw = now + intervalMs();
@@ -760,6 +766,7 @@ public class GuardService extends Service {
     public static void applyUnlock(Context c) {
         long now = System.currentTimeMillis();
         Prefs.setPending(false);
+        Prefs.clearRoundDay();      // v1.10.14：这一轮被家长放行掉，跨天自查不再指向它
         // v1.10.3：只有「真启用了上限且今天已用满」才记「今日已放行」，避免 15 秒后
         // 轮询又把锁屏页拉回来。旧版无条件写入：家长平时随手点一次解锁，后台就显示
         // 「已用完 · 今日已放行」，可额度其实没启用、电视照常弹题（本次报障的直接诱因）。

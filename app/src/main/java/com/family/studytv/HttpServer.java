@@ -1106,6 +1106,22 @@ public class HttpServer {
             return;
         }
 
+        // v1.10.14：家长把「今天已弹的轮数」清零，今天从头开始
+        if (path.equals("/api/rounds/reset") && method.equals("POST")) {
+            if (!authed) {
+                unauthorized(socket);
+                return;
+            }
+            Rules.resetTodayRounds(ctx);
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("roundsToday", Rules.roundsToday(ctx));
+            o.put("roundsPerDay", Rules.roundsPerDay(Rules.get(ctx)));
+            o.put("limitReached", Rules.quizExhausted(ctx));
+            respondJson(socket, 200, o.toString());
+            return;
+        }
+
         if (path.equals("/api/unlock") && method.equals("POST")) {
             if (!authed) {
                 unauthorized(socket);

@@ -543,6 +543,45 @@ public class HttpServerTest {
     }
 
     @Test
+    public void roundsResetRequiresLogin() throws Exception {
+        assertEquals("未登录不能清零今日轮数，401", "401",
+                request("POST", "/api/rounds/reset", "{}", null)[0]);
+    }
+
+    @Test
+    public void roundsResetZeroesTodayCounter() throws Exception {
+        String cookie = login();
+        Context c = RuntimeEnvironment.getApplication();
+        JSONObject before = Rules.get(c);
+        try {
+            JSONObject cfg = Rules.defaults();
+            cfg.put("roundsLimitEnabled", true);
+            cfg.put("roundsPerDay", 8);
+            Rules.save(c, cfg);
+            Calendar cal = Calendar.getInstance();
+            String today = cal.get(Calendar.YEAR) + "-" + (cal.get(Calendar.MONTH) + 1)
+                    + "-" + cal.get(Calendar.DAY_OF_MONTH);
+            c.getSharedPreferences("studytv", Context.MODE_PRIVATE).edit()
+                    .putString("rules_round_date", today)
+                    .putInt("rules_round_count", 8).apply();
+            assertTrue("先确认已用满", Rules.quizExhausted(c));
+
+            String[] r = request("POST", "/api/rounds/reset", "{}", null, cookie);
+            assertEquals("200", r[0]);
+            JSONObject o = new JSONObject(r[1]);
+            assertTrue(o.optBoolean("ok"));
+            assertEquals("清零后今天从 0 轮开始", 0, o.optInt("roundsToday", -1));
+            assertFalse("额度恢复，不再算用满", o.optBoolean("limitReached", true));
+            assertEquals(0, Rules.roundsToday(c));
+        } finally {
+            Rules.save(c, before);
+            c.getSharedPreferences("studytv", Context.MODE_PRIVATE).edit()
+                    .remove("rules_round_date").remove("rules_round_count")
+                    .remove("rules_limit_pass_date").apply();
+        }
+    }
+
+    @Test
     public void stateOnlyReportsExhaustedWhenLimitSwitchIsOn() throws Exception {
         String cookie = login();
         Context c = RuntimeEnvironment.getApplication().getApplicationContext();
